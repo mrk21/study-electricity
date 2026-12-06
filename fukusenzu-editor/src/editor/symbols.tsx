@@ -232,12 +232,15 @@ function bodyFor(device: Device): ReactNode {
       return (
         <>
           <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#fafafa" stroke={STROKE} strokeWidth={1.4} />
-          <T x={-14} y={-8} rot={rot} size={12} weight={700}>
-            電源
-          </T>
-          <T x={-14} y={9} rot={rot} size={8}>
-            {volt}
-          </T>
+          {/* 「電源」と電圧の 2 行は、ひとまとまりで立てる（1 行ずつ立てると、90° 回したとき横に並んで重なる） */}
+          <g transform={rot ? `translate(-14 0) rotate(${-rot})` : 'translate(-14 0)'}>
+            <T x={0} y={-8} rot={0} size={12} weight={700}>
+              電源
+            </T>
+            <T x={0} y={9} rot={0} size={8}>
+              {volt}
+            </T>
+          </g>
           {terms.map((t) => (
             <T key={t.id} x={t.x - 11} y={t.y} rot={rot} size={10} weight={700}>
               {t.id}
