@@ -52,18 +52,36 @@ function substituteBody(device: Device): ReactNode {
   const side = rot === 90 || rot === 270;
   const upright = !side || h >= 40;
   const label = upright && rot ? `translate(-12 0) rotate(${-rot})` : 'translate(-12 0)';
+  const inner = substituteInner(device, terms, w / 2 - 24);
   return (
     <>
       <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#fafafa" stroke={STROKE} strokeWidth={1.4} />
       {line(w / 2 - 24, -h / 2, w / 2 - 24, h / 2, 'div')}
-      <g transform={label}>
-        <T x={0} y={one ? -3 : -4} rot={0} size={8} weight={700}>
-          {substituteTitle(device)}
-        </T>
-        <T x={0} y={one ? 6 : 7} rot={0} size={one ? 5 : 6} fill="#666">
-          端子台で代用
-        </T>
-      </g>
+      {inner ? (
+        <>
+          {/* 内部回路を描くときは、題名と「端子台で代用」を上の 1 行にする。180° では立て直し、90°・270° は区画と一緒に回す */}
+          <g transform={`translate(-12 ${-h / 2 + 5}) rotate(${rot === 180 ? 180 : 0})`}>
+            <text x={0} y={0} textAnchor="middle" dominantBaseline="central" fontFamily={FONT} fill={STROKE}>
+              <tspan fontSize={7} fontWeight={700}>
+                {substituteTitle(device)}
+              </tspan>
+              <tspan dx={3} fontSize={5} fill="#666">
+                端子台で代用
+              </tspan>
+            </text>
+          </g>
+          {inner}
+        </>
+      ) : (
+        <g transform={label}>
+          <T x={0} y={one ? -3 : -4} rot={0} size={8} weight={700}>
+            {substituteTitle(device)}
+          </T>
+          <T x={0} y={one ? 6 : 7} rot={0} size={one ? 5 : 6} fill="#666">
+            端子台で代用
+          </T>
+        </g>
+      )}
       {terms.map((t, i) =>
         texts[i]?.text ? (
           <T key={t.id} x={w / 2 - 14} y={t.y} rot={rot} size={8} weight={700}>
@@ -73,6 +91,75 @@ function substituteBody(device: Device): ReactNode {
       )}
     </>
   );
+}
+
+/**
+ * 端子台で代用した器具の内部回路（小さく）。どの端子に何をつなぐかを、実物の内部結線（R8 上期の図 2）で見られるようにする。
+ * ex は端子の区画との境の x。区画の中の文字（端子の記号）はそのまま。内部回路を描かない器具は undefined
+ */
+function substituteInner(device: Device, terms: { y: number }[], ex: number): ReactNode | undefined {
+  const rot = device.rotation;
+  const thin = (x1: number, y1: number, x2: number, y2: number, key: string, dash = false) => (
+    <line key={key} x1={x1} y1={y1} x2={x2} y2={y2} stroke={STROKE} strokeWidth={dash ? 0.8 : 1} strokeDasharray={dash ? '1.5 1.5' : undefined} />
+  );
+  // 文字は、180° では立て直し、90°・270° は区画と一緒に回す（縦の区画に横書きは入らない）
+  const flip = rot === 180 ? 180 : 0;
+  if ((device.kind === 'timeSwitch' || device.kind === 'autoBlink') && terms.length === 3) {
+    // 上から S1（1）・S2（2）・L1（3）。S1 から M（CdS 回路）を通って S2、S1 と L1 の間が接点
+    const [y1, y2, y3] = terms.map((t) => t.y);
+    const bx = -34;
+    const cx = -10;
+    const auto = device.kind === 'autoBlink';
+    const half = auto ? 7 : 5.5;
+    const hh = auto ? 4 : 5.5;
+    return (
+      <>
+        {thin(bx, y1, ex, y1, 'r1')}
+        {thin(bx, y1, bx, y3, 'bus')}
+        <circle cx={bx} cy={y2} r={1.4} fill={STROKE} />
+        {thin(bx, y2, cx - half, y2, 'r2a')}
+        {auto ? (
+          <>
+            <rect x={cx - half} y={y2 - hh} width={half * 2} height={hh * 2} fill="#fff" stroke={STROKE} strokeWidth={1} />
+            <text x={cx} y={y2} textAnchor="middle" dominantBaseline="central" fontSize={4.6} fontFamily={FONT} fill={STROKE} transform={flip ? `rotate(180 ${cx} ${y2})` : undefined}>
+              CdS
+            </text>
+          </>
+        ) : (
+          <>
+            <circle cx={cx} cy={y2} r={half} fill="#fff" stroke={STROKE} strokeWidth={1} />
+            <T x={cx} y={y2} rot={rot} size={6.5} weight={700}>
+              M
+            </T>
+          </>
+        )}
+        {thin(cx + half, y2, ex, y2, 'r2b')}
+        {thin(bx, y3, -16, y3, 'r3a')}
+        {thin(-16, y3, -3, y3 - 6, 'blade')}
+        {thin(-2, y3, ex, y3, 'r3b')}
+        {thin(cx, y2 + hh, cx, y3 - 4, 'link', true)}
+      </>
+    );
+  }
+  if (device.kind === 'remoteRelay' && terms.length === 2) {
+    // 上から a・b（主回路側の接点）。操作側のコイルは試験では施工省略なので、端子なしで左に小さく描く
+    const [ya, yb] = terms.map((t) => t.y);
+    const kx = 4;
+    return (
+      <>
+        {thin(kx, ya, ex, ya, 'a1')}
+        {thin(kx, ya, kx, ya + 5, 'a2')}
+        {thin(kx, yb, ex, yb, 'b1')}
+        {thin(kx, yb, kx, yb - 6, 'b2')}
+        {thin(kx, yb - 6, kx - 6, ya + 6, 'blade')}
+        <rect x={-30} y={-5} width={8} height={10} fill="#fff" stroke={STROKE} strokeWidth={1} />
+        {thin(-26, -5, -26, -8, 'k1')}
+        {thin(-26, 5, -26, 8, 'k2')}
+        {thin(-22, 0, kx - 3, 0, 'link', true)}
+      </>
+    );
+  }
+  return undefined;
 }
 
 /**
