@@ -50,7 +50,7 @@ const LAMP_G = 1;
 const HIGH_G = 0.001; // パイロットランプ、内蔵の表示灯（負荷よりずっと大きい抵抗）
 const LIT = 0.5;
 
-class UnionFind {
+export class UnionFind {
   parent: Map<string, string>;
   constructor(from?: UnionFind) {
     this.parent = from ? new Map(from.parent) : new Map();

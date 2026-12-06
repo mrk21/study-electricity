@@ -1,0 +1,219 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildCircuit } from '../src/model/circuit.ts';
+import type { CNode, ThreeWay } from '../src/model/circuit.ts';
+import { layoutCircuit } from '../src/model/circuitLayout.ts';
+import { sampleNo1 } from '../src/model/sample.ts';
+import type { Device, DeviceKind, Doc, Wire } from '../src/model/types.ts';
+import { emptyDoc } from '../src/model/types.ts';
+
+/** 器具と電線だけの複線図。電線は「器具.端子」どうしを結ぶ（同じ端子に何本つないでもよい） */
+function make(devs: [string, DeviceKind, Partial<Device>?][], wires: [string, string][]): Doc {
+  const doc = emptyDoc();
+  doc.devices = devs.map(([id, kind, extra]) => ({ id, kind, label: '', x: 0, y: 0, rotation: 0, ...extra }));
+  doc.wires = wires.map(([a, b], i): Wire => {
+    const ep = (s: string) => ({ device: s.slice(0, s.indexOf('.')), terminal: s.slice(s.indexOf('.') + 1) });
+    return { id: `w${i}`, a: ep(a), b: ep(b), color: 'black', size: '1.6', points: [] };
+  });
+  return doc;
+}
+
+/** 木を文字にする：[スイッチ] の下に (負荷)、// のあとは並列のもの */
+function show(n: CNode, ind = ''): string[] {
+  const out: string[] = [];
+  for (const b of n.branches) {
+    const v = b.via.t === 'threeway' ? [b.via.first.name, ...b.via.mids.map((m) => m.name), b.via.last.name].join(' = ') : b.via.name;
+    out.push(`${ind}[${v}]${b.parallel.length ? ` // ${b.parallel.map((p) => p.name).join(', ')}` : ''}`);
+    out.push(...show(b.child, `${ind}  `));
+  }
+  for (const l of n.loads) out.push(`${ind}(${l.name})`);
+  return out;
+}
+
+test('サンプル（No.1）：L から片切スイッチ、ランプ、N の順に並ぶ。記号はいろは順', () => {
+  const c = buildCircuit(sampleNo1());
+  assert.equal(c.sections.length, 1);
+  assert.deepEqual(c.sections[0].source, { device: 'src', name: '電源 1φ2W 100V', hot: 'L', ret: 'N' });
+  assert.deepEqual(show(c.sections[0].root), [
+    '[位置表示灯内蔵 イ] // 位置表示灯（イ）',
+    '  (引掛シーリング イ)',
+    '[片切 ロ]',
+    '  (ランプレセプタクル ロ)',
+    '[片切 ハ]',
+    '  (照明器具 ハ)',
+  ]);
+  assert.deepEqual([c.leftovers, c.unwired, c.problems], [[], [], []]);
+});
+
+test('3 路・4 路：2 つの 3 路スイッチと間の 4 路を、渡り線 2 本の 1 つの組にする', () => {
+  const devs: [string, DeviceKind, Partial<Device>?][] = [
+    ['src', 'source100'],
+    ['a', 'switch3', { label: 'イ' }],
+    ['m', 'switch4', { label: 'イ' }],
+    ['b', 'switch3', { label: 'イ' }],
+    ['r', 'receptacle', { label: 'イ' }],
+  ];
+  const base: [string, string][] = [
+    ['src.L', 'a.0'],
+    ['a.1', 'm.2'],
+    ['a.3', 'm.4'],
+    ['b.0', 'r.L'],
+    ['r.W', 'src.N'],
+  ];
+  const c = buildCircuit(make(devs, [...base, ['m.1', 'b.1'], ['m.3', 'b.3']]));
+  assert.deepEqual(show(c.sections[0].root), ['[3路 イ = 4路 イ = 3路 イ]', '  (ランプレセプタクル イ)']);
+  const tw = c.sections[0].root.branches[0].via as ThreeWay;
+  assert.deepEqual(tw.first.rows, ['1', '3']);
+  assert.deepEqual(tw.mids[0].left, ['2', '4']);
+  assert.deepEqual(tw.mids[0].right, ['1', '3']);
+  assert.deepEqual(tw.last.rows, ['1', '3']);
+  // 4 路から先の 3 路へ、1 と 3 を入れ替えてつないでも 3 路の組になる（行ごとの端子名が入れ替わる）
+  const x = buildCircuit(make(devs, [...base, ['m.1', 'b.3'], ['m.3', 'b.1']]));
+  assert.deepEqual((x.sections[0].root.branches[0].via as ThreeWay).last.rows, ['3', '1']);
+  // 電源から遠い方の 3 路を先に置いても、電源側の 3 路が first になる
+  const y = buildCircuit(make([devs[0], devs[3], devs[2], devs[1], devs[4]], [...base, ['m.1', 'b.1'], ['m.3', 'b.3']]));
+  assert.equal((y.sections[0].root.branches[0].via as ThreeWay).first.device, 'a');
+});
+
+test('コンセントと常時点灯のパイロットランプは L と N の間。異時点滅はスイッチと並列', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['s', 'switch', { label: 'イ' }],
+        ['l', 'ceilingRd', { label: 'イ' }],
+        ['pl', 'pilot'],
+        ['pa', 'pilot'],
+        ['o', 'outlet'],
+      ],
+      [
+        ['src.L', 's.a'],
+        ['s.b', 'l.L'],
+        ['l.W', 'src.N'],
+        ['pl.a', 's.a'],
+        ['pl.b', 's.b'],
+        ['pa.a', 'src.L'],
+        ['pa.b', 'src.N'],
+        ['o.L', 'src.L'],
+        ['o.W', 'src.N'],
+      ],
+    ),
+  );
+  assert.deepEqual(show(c.sections[0].root), ['[片切 イ] // パイロットランプ', '  (引掛シーリング イ)', '(パイロットランプ)', '(コンセント)']);
+});
+
+test('自動点滅器：接点 1–3 がスイッチ、1–2 の CdS 回路は L と N の間。記号のない自動点滅器は、先のランプの記号の順', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['a', 'autoBlink'],
+        ['l', 'receptacle', { label: 'ロ' }],
+        ['s', 'switch', { label: 'ハ' }],
+        ['k', 'receptacle', { label: 'ハ' }],
+        ['t', 'switch', { label: 'イ' }],
+        ['j', 'receptacle', { label: 'イ' }],
+      ],
+      [
+        ['src.L', 'a.1'],
+        ['a.2', 'src.N'],
+        ['a.3', 'l.L'],
+        ['l.W', 'src.N'],
+        ['src.L', 's.a'],
+        ['s.b', 'k.L'],
+        ['k.W', 'src.N'],
+        ['src.L', 't.a'],
+        ['t.b', 'j.L'],
+        ['j.W', 'src.N'],
+      ],
+    ),
+  );
+  assert.deepEqual(show(c.sections[0].root), [
+    '[片切 イ]',
+    '  (ランプレセプタクル イ)',
+    '[自動点滅器]',
+    '  (ランプレセプタクル ロ)',
+    '[片切 ハ]',
+    '  (ランプレセプタクル ハ)',
+    '(自動点滅器の CdS 回路)',
+  ]);
+  assert.deepEqual((c.sections[0].root.branches[1].via as { terms: string[] }).terms, ['1', '3']);
+});
+
+test('つなぎ方がおかしい器具は「入れられなかった器具」、つないでいない器具は別に数える', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['l', 'receptacle', { label: 'イ' }],
+        ['n', 'receptacle', { label: 'ロ' }],
+        ['s', 'switch', { label: 'イ' }],
+      ],
+      [
+        // ランプの両方の端子を L に（スイッチを通っていない）
+        ['src.L', 'l.L'],
+        ['src.L', 'l.W'],
+        // スイッチで L と N を結ぶ（入れると短絡）
+        ['src.L', 's.a'],
+        ['s.b', 'src.N'],
+      ],
+    ),
+  );
+  assert.deepEqual(c.leftovers.map((x) => x.name), ['ランプレセプタクル イ']);
+  assert.deepEqual(c.unwired.map((x) => x.name), ['ランプレセプタクル ロ']);
+  assert.deepEqual(show(c.sections[0].root), ['(片切 イ)']);
+});
+
+test('200V：L1 を左、L2 を右。三相：R・S・T に電動機をつなぐ', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['s2', 'source200'],
+        ['o', 'outlet', { rating: '20A250V', earth: 'E' }],
+        ['s3', 'source3p'],
+        ['m', 'motor'],
+      ],
+      [
+        ['s2.L1', 'o.X'],
+        ['s2.L2', 'o.Y'],
+        ['s3.R', 'm.U'],
+        ['s3.S', 'm.V'],
+        ['s3.T', 'm.W'],
+      ],
+    ),
+  );
+  assert.equal(c.sections[0].source.hot, 'L1');
+  assert.equal(c.sections[0].source.ret, 'L2');
+  assert.deepEqual(show(c.sections[0].root), ['(コンセント 20A 250V E)']);
+  assert.deepEqual(c.threePhase[0].loads.map((l) => [l.name, l.rails]), [['電動機', [0, 1, 2]]]);
+});
+
+test('端子台で代用した遮断器：施工省略の電源と遮断器を上の横線に描く', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['b', 'breaker', { substitute: true, poles: '2P1E' }],
+        ['o', 'outlet'],
+      ],
+      [
+        ['b.L', 'o.L'],
+        ['b.N', 'o.W'],
+      ],
+    ),
+  );
+  assert.equal(c.sections[0].source.name, '電源 1φ2W 100V（施工省略）');
+  assert.equal(c.sections[0].source.device, 'b');
+  assert.deepEqual(c.sections[0].breakers, [{ device: 'b', name: 'B' }]);
+  assert.deepEqual(show(c.sections[0].root), ['(コンセント)']);
+});
+
+test('置き場所：線は縦か横だけで、数がおかしくない', () => {
+  for (const doc of [sampleNo1(), emptyDoc()]) {
+    const lay = layoutCircuit(buildCircuit(doc));
+    for (const p of lay.prims) {
+      for (const v of Object.values(p)) if (typeof v === 'number') assert.ok(Number.isFinite(v));
+      if (p.p === 'line') assert.ok(p.x1 === p.x2 || p.y1 === p.y2);
+    }
+    assert.ok(lay.width > 0 && lay.height > 0);
+  }
+});
