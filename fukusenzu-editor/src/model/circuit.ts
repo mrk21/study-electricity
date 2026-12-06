@@ -5,7 +5,7 @@
 
 import type { Device, DeviceKind, Doc } from './types.ts';
 import { isJointEp } from './types.ts';
-import { DEVICE_DEFS, hasTerminal, isBreakerKind, outletNote, simSpec, terminalDefs, throughPairs } from './devices.ts';
+import { DEVICE_DEFS, hasTerminal, isBreakerKind, lightFixture, outletNote, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
 import { expandSubstitutes } from './substitute.ts';
 import { UnionFind, tkey } from './check.ts';
 import { epKey } from './types.ts';
@@ -88,7 +88,6 @@ const SHORT: Partial<Record<DeviceKind, string>> = {
   receptacle: 'ランプレセプタクル',
   ceilingSq: '引掛シーリング',
   ceilingRd: '引掛シーリング',
-  light: '照明器具',
   pilot: 'パイロットランプ',
   outlet: 'コンセント',
   outletExposed: '露出形コンセント',
@@ -106,7 +105,7 @@ const SHORT: Partial<Record<DeviceKind, string>> = {
 };
 
 export function partName(d: Device): string {
-  const base = SHORT[d.kind] ?? DEVICE_DEFS[d.kind].short;
+  const base = d.kind === 'light' ? shortName(d) : (SHORT[d.kind] ?? DEVICE_DEFS[d.kind].short);
   const note = d.kind === 'outlet' ? outletNote(d) : '';
   return [base, d.label, note].filter(Boolean).join(' ');
 }
@@ -197,7 +196,9 @@ export function buildCircuit(input: Doc): Circuit {
       continue;
     }
     if (sim.type === 'lamp' || sim.type === 'pilot' || sim.type === 'outlet') {
-      loads.push({ l: { t: 'load', kind: LOAD_KIND[d.kind] ?? 'lamp', ...item(d) }, na: net(d, sim.a), nb: net(d, sim.b), owner: partName(d) });
+      // 換気扇は電動機の記号で描く
+      const kind = d.kind === 'light' && lightFixture(d) === 'fan' ? 'motor' : (LOAD_KIND[d.kind] ?? 'lamp');
+      loads.push({ l: { t: 'load', kind, ...item(d) }, na: net(d, sim.a), nb: net(d, sim.b), owner: partName(d) });
       continue;
     }
     if (sim.type === 'switch') {
@@ -406,7 +407,8 @@ function sortNode(node: CNode): void {
   const firstLabel = (n: CNode): string => n.loads.map(key).find(Boolean) ?? n.branches.map((b) => key(b.via) || firstLabel(b.child)).find(Boolean) ?? '';
   const bkey = (b: Branch) => key(b.via) || firstLabel(b.child);
   node.branches.sort((a, b) => labelOrder(bkey(a), bkey(b)));
-  const order: Record<string, number> = { lamp: 0, pilot: 1, indicator: 1, internal: 2, outlet: 3 };
+  // ランプ類（換気扇は motor）、表示灯、器具の中の回路、コンセントの順
+  const order: Record<string, number> = { lamp: 0, motor: 0, pilot: 1, indicator: 1, internal: 2, outlet: 3 };
   node.loads.sort((a, b) => (a.t === 'load' ? (order[a.kind] ?? 2) : 4) - (b.t === 'load' ? (order[b.kind] ?? 2) : 4) || labelOrder(key(a), key(b)));
   for (const b of node.branches) sortNode(b.child);
 }

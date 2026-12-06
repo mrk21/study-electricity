@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Device, Rotation, WireColor } from '../model/types.ts';
-import { breakerPoles, deviceSize, is250V, outletNote, terminalDefs } from '../model/devices.ts';
+import { breakerPoles, deviceSize, is250V, lightFixture, outletNote, terminalDefs } from '../model/devices.ts';
 import { isSubstitute, substituteTerminals, substituteTitle } from '../model/substitute.ts';
 
 const STROKE = '#222';
@@ -70,6 +70,62 @@ function substituteBody(device: Device): ReactNode {
             {texts[i].text}
           </T>
         ) : null,
+      )}
+    </>
+  );
+}
+
+/**
+ * 照明器具の記号（JIS C 0303 の形を簡単にしたもの）。確かめた資料：
+ * - 蛍光灯（横長の四角の中央に丸）、白熱灯（丸）、壁付（左半分が黒い丸）：Panasonic「配線図記号の読み方：電灯」
+ *   （官庁営繕部の標準図から抜粋）。蛍光灯は令和 8 年度候補問題 No.1・5 の施工省略の器具も同じ形
+ * - ペンダント（丸に横線）、CL・CH・DL（丸に文字）：令和 8 年度上期の筆記 問 35・40 と配線図（../電気回路.md「図記号の追加」）
+ * - 屋外灯（二重の丸を斜めの 4 本でつなぐ）：令和 8 年度上期の技能試験 No.13 の配線図（「屋外灯」と書いてある）
+ * - 換気扇：資料で形を確かめていないので、丸の中に「換気扇」と書くだけにした
+ */
+function lightBody(device: Device, terms: { x: number; y: number }[], w: number): ReactNode {
+  const rot = device.rotation;
+  const fill = '#fff';
+  const fixture = lightFixture(device);
+  if (fixture === 'fluorescent') {
+    return (
+      <>
+        {circleLeads(12, terms)}
+        <rect x={-w / 2} y={-5} width={w} height={10} fill={fill} stroke={STROKE} strokeWidth={1.4} />
+        <circle r={12} fill={fill} stroke={STROKE} strokeWidth={1.4} />
+      </>
+    );
+  }
+  const r = 16;
+  const text = { ceiling: 'CL', chandelier: 'CH', downlight: 'DL' }[fixture as string];
+  // 斜め 45° の向き
+  const k = Math.SQRT1_2;
+  return (
+    <>
+      {circleLeads(r, terms)}
+      <circle r={r} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+      {fixture === 'wall' && <path d={`M 0 ${-r} A ${r} ${r} 0 0 0 0 ${r} Z`} fill={STROKE} />}
+      {fixture === 'pendant' && line(-r, 0, r, 0)}
+      {fixture === 'outdoor' && (
+        <>
+          <circle r={9} fill="none" stroke={STROKE} strokeWidth={1.4} />
+          {[
+            [1, 1],
+            [-1, 1],
+            [-1, -1],
+            [1, -1],
+          ].map(([c, s]) => line(9 * k * c, 9 * k * s, r * k * c, r * k * s, `s${c}${s}`))}
+        </>
+      )}
+      {text && (
+        <T x={0} y={0} rot={rot} size={11} weight={700}>
+          {text}
+        </T>
+      )}
+      {fixture === 'fan' && (
+        <T x={0} y={0} rot={rot} size={7.5} weight={700}>
+          換気扇
+        </T>
       )}
     </>
   );
@@ -168,13 +224,7 @@ function bodyFor(device: Device): ReactNode {
         </>
       );
     case 'light':
-      return (
-        <>
-          {circleLeads(12, terms)}
-          <rect x={-w / 2} y={-5} width={w} height={10} fill={fill} stroke={STROKE} strokeWidth={1.4} />
-          <circle r={12} fill={fill} stroke={STROKE} strokeWidth={1.4} />
-        </>
-      );
+      return lightBody(device, terms, w);
     case 'pilot':
       // スイッチと同じ形の枠（取付枠の 1 個分）に、ランプの丸と PL
       return (

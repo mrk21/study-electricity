@@ -40,7 +40,7 @@ test('サンプル（No.1）：L から片切スイッチ、ランプ、N の順
     '[片切 ロ]',
     '  (ランプレセプタクル ロ)',
     '[片切 ハ]',
-    '  (照明器具 ハ)',
+    '  (蛍光灯 ハ)',
   ]);
   assert.deepEqual([c.leftovers, c.unwired, c.problems], [[], [], []]);
 });
@@ -205,6 +205,39 @@ test('端子台で代用した遮断器：施工省略の電源と遮断器を�
   assert.equal(c.sections[0].source.device, 'b');
   assert.deepEqual(c.sections[0].breakers, [{ device: 'b', name: 'B' }]);
   assert.deepEqual(show(c.sections[0].root), ['(コンセント)']);
+});
+
+test('照明器具の種類：名前は種類の名前、換気扇は電動機の記号。どれもランプ類としてスイッチの先に並ぶ', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['s', 'switch', { label: 'イ' }],
+        ['dl', 'light', { label: 'イ', fixture: 'downlight' }],
+        ['f', 'light', { label: 'イ', fixture: 'fan' }],
+        ['t', 'switch', { label: 'ロ' }],
+        ['o', 'light', { label: 'ロ', fixture: 'outdoor' }],
+      ],
+      [
+        ['src.L', 's.a'],
+        ['s.b', 'dl.L'],
+        ['s.b', 'f.L'],
+        ['dl.W', 'src.N'],
+        ['f.W', 'src.N'],
+        ['src.L', 't.a'],
+        ['t.b', 'o.L'],
+        ['o.W', 'src.N'],
+      ],
+    ),
+  );
+  assert.deepEqual(show(c.sections[0].root), ['[片切 イ]', '  (埋込器具（DL） イ)', '  (換気扇 イ)', '[片切 ロ]', '  (屋外灯 ロ)']);
+  const loads = c.sections[0].root.branches[0].child.loads;
+  assert.deepEqual(
+    loads.map((l) => (l.t === 'load' ? l.kind : l.t)),
+    ['lamp', 'motor'],
+  );
+  const lay = layoutCircuit(c);
+  assert.ok(lay.prims.some((p) => p.p === 'sym' && p.kind === 'motor' && p.device === 'f'));
 });
 
 test('置き場所：線は縦か横だけで、数がおかしくない', () => {

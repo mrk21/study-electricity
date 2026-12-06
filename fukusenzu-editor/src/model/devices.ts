@@ -2,7 +2,7 @@
 // 端子の割り当ては、令和 8 年度上期の公式解答（No.1、3、4、5、8、13 の複線図）と
 // 試験に出た接点の図（四路は R8 上 問 50）で確かめたもの。
 
-import type { BreakerPoles, Device, DeviceKind, Point, Rotation } from './types.ts';
+import type { BreakerPoles, Device, DeviceKind, LightFixture, Point, Rotation } from './types.ts';
 import { isSubstitute, substituteTerminals } from './substitute.ts';
 
 export interface TerminalDef {
@@ -174,14 +174,14 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
   },
   light: {
     kind: 'light',
-    name: '照明器具（蛍光灯・施工省略など）',
+    name: '照明器具・換気扇',
     short: '照明',
     category: 'ランプ類',
     w: 70,
     h: 28,
     terminals: lampTerms(22),
     sim: { type: 'lamp', a: 'L', b: 'W' },
-    desc: '施工省略の蛍光灯、換気扇などのランプ類。端子 W＝接地側（白）、L＝もう一方',
+    desc: '蛍光灯、白熱灯、ペンダント、シーリング（CL）、シャンデリア（CH）、埋込器具（DL）、屋外灯、換気扇などのランプ類（試験では施工省略が多い）。fixture で種類を指定する（記号が変わるだけ）。端子 W＝接地側（白）、L＝もう一方',
   },
   pilot: {
     kind: 'pilot',
@@ -460,6 +460,30 @@ export function deviceDef(kind: DeviceKind): DeviceDef {
   return DEVICE_DEFS[kind];
 }
 
+/**
+ * 照明器具の種類の名前（パレット、プロパティ、回路チェックと回路図の名前）。
+ * 図記号は JIS C 0303 による（試験の図の注）。確かめた資料は symbols.tsx の照明器具のところに書いた
+ */
+export const LIGHT_FIXTURE_NAMES: Record<LightFixture, string> = {
+  fluorescent: '蛍光灯',
+  incandescent: '白熱灯（天井付）',
+  wall: '白熱灯（壁付）',
+  pendant: 'ペンダント',
+  ceiling: 'シーリング（CL）',
+  chandelier: 'シャンデリア（CH）',
+  downlight: '埋込器具（DL）',
+  outdoor: '屋外灯',
+  fan: '換気扇',
+};
+
+export const lightFixture = (d: Pick<Device, 'fixture'>): LightFixture =>
+  d.fixture && d.fixture in LIGHT_FIXTURE_NAMES ? d.fixture : 'fluorescent';
+
+/** 画面とログで使う器具の短い名前（照明器具は種類の名前） */
+export function shortName(d: Pick<Device, 'kind' | 'fixture'>): string {
+  return d.kind === 'light' ? LIGHT_FIXTURE_NAMES[lightFixture(d)] : DEVICE_DEFS[d.kind].short;
+}
+
 /** 汎用の端子台は端子の数が変わるので、器具ごとに端子を求める */
 const POLE_NAMES: Record<BreakerPoles, string[]> = { '2P1E': ['N', 'L'], '2P2E': ['L1', 'L2'], '3P3E': ['R', 'S', 'T'] };
 
@@ -558,7 +582,7 @@ export function migrateDevice(d: Device): Device {
   return d;
 }
 
-type TermProps = Pick<Device, 'kind' | 'terminals' | 'poles' | 'substitute'> & OutletProps;
+type TermProps = Pick<Device, 'kind' | 'terminals' | 'poles' | 'substitute' | 'fixture'> & OutletProps;
 
 /** 端子台で代用した器具の幅。縦に並べたとき 1 つの端子台に見えるよう、どれも同じ幅にする */
 export const SUBSTITUTE_W = 84;
@@ -597,6 +621,8 @@ export function deviceSize(device: TermProps): { w: number; h: number } {
     const n = blockTerminalNames(device).length;
     return { w: SUBSTITUTE_W, h: Math.max(40, n * 20 + 20) };
   }
+  // 蛍光灯だけ横に長い。ほかの照明器具は丸（半径 16）
+  if (device.kind === 'light' && lightFixture(device) !== 'fluorescent') return { w: 36, h: 36 };
   return { w: def.w, h: def.h };
 }
 

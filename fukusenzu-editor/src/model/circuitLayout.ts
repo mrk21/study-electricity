@@ -173,7 +173,7 @@ function hline(prims: Prim[], x1: number, x2: number, y: number) {
 
 /** 負荷か接点を (cx, y) に描いて、左右を x0・x1 まで線でつなぐ */
 function drawPart(prims: Prim[], part: Load | Contact, cx: number, y: number, x0: number, x1: number) {
-  const half = part.t === 'contact' ? 12 : part.kind === 'internal' ? 14 : part.kind === 'pilot' || part.kind === 'indicator' ? 7 : LOAD_R;
+  const half = part.t === 'contact' ? 12 : part.kind === 'internal' || part.kind === 'motor' ? 14 : part.kind === 'pilot' || part.kind === 'indicator' ? 7 : LOAD_R;
   hline(prims, x0, cx - half, y);
   hline(prims, cx + half, x1, y);
   if (part.t === 'contact') {

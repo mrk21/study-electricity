@@ -7,7 +7,7 @@
 import type { Device, Doc, Endpoint, Joint, Wire, WireColor, WireSize } from './types.ts';
 import { COLOR_NAMES, epKey, isJointEp } from './types.ts';
 import type { SimSpec, SwitchState } from './devices.ts';
-import { DEVICE_DEFS, hasTerminal, simSpec, terminalDefs, throughPairs } from './devices.ts';
+import { hasTerminal, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
 import { expandSubstitutes } from './substitute.ts';
 import { describeSizes, recommendSleeve } from './sleeve.ts';
 import { expectedMethod, METHOD_NAME, ruleText, touchesSource } from './joinRule.ts';
@@ -87,8 +87,8 @@ export function tkey(deviceId: string, terminal: string): string {
 }
 
 export function deviceName(d: Device): string {
-  const def = DEVICE_DEFS[d.kind];
-  const name = d.label ? `${def.short}「${d.label}」` : def.short;
+  const short = shortName(d);
+  const name = d.label ? `${short}「${d.label}」` : short;
   return d.host ? `${name}（端子台で代用）` : name;
 }
 

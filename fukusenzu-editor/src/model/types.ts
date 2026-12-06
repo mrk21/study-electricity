@@ -65,6 +65,13 @@ export type Rotation = 0 | 90 | 180 | 270;
 /** パイロットランプの点灯方式：常時点灯、同時点滅、異時点滅 */
 export type PilotMode = 'always' | 'same' | 'opposite';
 
+/**
+ * 照明器具（kind: light）の種類。どれも端子は W・L で、複線図では同じランプ類として扱う（換気扇も同じ扱い）。
+ * 記号を描き分けるだけ。指定がなければ蛍光灯
+ */
+export const LIGHT_FIXTURES = ['fluorescent', 'incandescent', 'wall', 'pendant', 'ceiling', 'chandelier', 'downlight', 'outdoor', 'fan'] as const;
+export type LightFixture = (typeof LIGHT_FIXTURES)[number];
+
 export type JoinMethod = 'sleeve' | 'connector';
 export type SleeveSize = '小' | '中' | '大';
 export type SleeveMark = '○' | '小' | '中' | '大';
@@ -86,6 +93,8 @@ export interface Device {
   group?: string;
   /** パイロットランプだけ */
   plMode?: PilotMode;
+  /** 照明器具だけ：種類（既定 fluorescent） */
+  fixture?: LightFixture;
   /** 汎用の端子台だけ：端子の名前 */
   terminals?: string[];
   /** 遮断器だけ：極と素子の数（2P1E＝100V、2P2E＝単相 200V、3P3E＝三相 200V） */

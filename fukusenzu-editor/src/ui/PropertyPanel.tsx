@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Box, BreakerPoles, Device, Doc, JoinMethod, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
+import type { Box, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
 import { SUBSTITUTABLE } from '../model/substitute.ts';
-import { COLOR_NAMES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
-import { DEVICE_DEFS, blockTerminalNames, isBreakerKind, terminalDefs } from '../model/devices.ts';
+import { COLOR_NAMES, LIGHT_FIXTURES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
+import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, isBreakerKind, lightFixture, terminalDefs } from '../model/devices.ts';
 import { describeSizes } from '../model/sleeve.ts';
 import { applyBoxRule, expectedMethod, METHOD_NAME, otherMethod, ruleText } from '../model/joinRule.ts';
 import { endpointName } from '../model/check.ts';
@@ -95,6 +95,18 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
               <option value="always">常時点灯</option>
               <option value="same">同時点滅</option>
               <option value="opposite">異時点滅</option>
+            </select>
+          </label>
+        )}
+        {d.kind === 'light' && (
+          <label>
+            種類（記号が変わるだけで、つなぎ方は同じ）
+            <select value={lightFixture(d)} onChange={(e) => set({ fixture: e.target.value === 'fluorescent' ? undefined : (e.target.value as LightFixture) })}>
+              {LIGHT_FIXTURES.map((f) => (
+                <option key={f} value={f}>
+                  {LIGHT_FIXTURE_NAMES[f]}
+                </option>
+              ))}
             </select>
           </label>
         )}

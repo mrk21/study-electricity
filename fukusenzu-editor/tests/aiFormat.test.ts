@@ -53,3 +53,15 @@ test('端子台で代用（substitute）と、代用の遮断器の端子（N）
   const breakerId = back.devices.find((d) => d.kind === 'breaker')?.id;
   assert.ok(back.wires.some((w) => 'device' in w.a && w.a.device === breakerId && w.a.terminal === 'N'));
 });
+
+test('照明器具の種類（fixture）が AI 用の JSON を通っても残る。蛍光灯（既定）は書かない', () => {
+  const doc = sampleNo1();
+  doc.devices.push({ id: 'pd', kind: 'light', label: 'ニ', x: 0, y: 0, rotation: 0, fixture: 'pendant' });
+  const { ai, ids } = toAiDoc(doc);
+  assert.equal(ai.devices.find((d) => d.id === ids.toShort.get('pd'))?.fixture, 'pendant');
+  assert.equal(ai.devices.find((d) => d.id === ids.toShort.get('lha'))?.fixture, undefined);
+  ai.devices.push({ id: 'dz', kind: 'light', label: '', x: 0, y: 0, fixture: 'nope' as never });
+  const { doc: back } = fromAiDoc(ai);
+  assert.equal(back.devices.find((d) => d.label === 'ニ')?.fixture, 'pendant');
+  assert.equal(back.devices.find((d) => d.id === 'dz')?.fixture, undefined);
+});

@@ -1,6 +1,6 @@
 // AI に渡すプロンプト。複線図のルールは、../電気回路.md と令和 8 年度上期の公式解答で確かめた内容だけを書く。
 
-import { CATEGORIES, DEVICE_DEFS, isBreakerKind } from '../src/model/devices.ts';
+import { CATEGORIES, DEVICE_DEFS, LIGHT_FIXTURE_NAMES, isBreakerKind } from '../src/model/devices.ts';
 import type { CheckReport } from '../src/model/check.ts';
 import type { AiDoc, IdMap } from '../src/model/aiFormat.ts';
 
@@ -19,6 +19,10 @@ function deviceCatalog(): string {
             ? '（poles で決まる。2P1E：N_in, L_in, N_out, L_out／2P2E：L1_in, L2_in, L1_out, L2_out／3P3E：R_in, S_in, T_in, R_out, S_out, T_out）'
             : def.terminals.map((t) => t.id).join(', ');
       lines.push(`- ${def.kind}（${def.name}）端子 [${terms}]：${def.desc}`);
+      if (def.kind === 'light') {
+        const kinds = Object.entries(LIGHT_FIXTURE_NAMES).map(([k, name]) => `${k}＝${name}`);
+        lines.push(`  - fixture：${kinds.join('、')}（書かなければ fluorescent）`);
+      }
     }
   }
   return lines.join('\n');

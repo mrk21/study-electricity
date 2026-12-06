@@ -11,6 +11,7 @@ import type {
   Endpoint,
   JoinMethod,
   Joint,
+  LightFixture,
   OutletEarth,
   OutletRating,
   PilotMode,
@@ -22,7 +23,7 @@ import type {
   WireColor,
   WireSize,
 } from './types.ts';
-import { BREAKER_POLES, DEVICE_KINDS, OUTLET_EARTHS, OUTLET_RATINGS, WIRE_COLORS, WIRE_SIZES, emptyDoc, isJointEp } from './types.ts';
+import { BREAKER_POLES, DEVICE_KINDS, LIGHT_FIXTURES, OUTLET_EARTHS, OUTLET_RATINGS, WIRE_COLORS, WIRE_SIZES, emptyDoc, isJointEp } from './types.ts';
 import { SUBSTITUTABLE } from './substitute.ts';
 import { BLOCK_LEFT_SUFFIX, hasTerminal, isBreakerKind } from './devices.ts';
 import { recommendSleeve } from './sleeve.ts';
@@ -40,6 +41,7 @@ export interface AiDevice {
   rotation?: number;
   group?: string;
   plMode?: PilotMode;
+  fixture?: LightFixture;
   terminals?: string[];
   poles?: BreakerPoles;
   rating?: OutletRating;
@@ -124,6 +126,7 @@ export const AI_DOC_SCHEMA = {
           rotation: { type: 'integer', enum: [0, 90, 180, 270] },
           group: str,
           plMode: { type: 'string', enum: ['always', 'same', 'opposite'] },
+          fixture: { type: 'string', enum: [...LIGHT_FIXTURES] },
           terminals: { type: 'array', items: str },
           poles: { type: 'string', enum: [...BREAKER_POLES] },
           rating: { type: 'string', enum: [...OUTLET_RATINGS] },
@@ -270,6 +273,7 @@ export function toAiDoc(doc: Doc): { ai: AiDoc; ids: IdMap } {
       rotation: d.rotation,
       ...(d.group ? { group: d.group } : {}),
       ...(d.plMode ? { plMode: d.plMode } : {}),
+      ...(d.kind === 'light' && d.fixture && d.fixture !== 'fluorescent' ? { fixture: d.fixture } : {}),
       ...(d.kind === 'block' && d.terminals ? { terminals: d.terminals } : {}),
       ...(isBreakerKind(d.kind) ? { poles: d.poles ?? '2P1E' } : {}),
       ...(d.kind === 'outlet' && d.rating && d.rating !== '15A125V' ? { rating: d.rating } : {}),
@@ -356,6 +360,7 @@ export function fromAiDoc(ai: AiDoc, base?: Partial<Doc>): { doc: Doc; warnings:
     };
     if (d.group) dev.group = d.group;
     if (d.kind === 'pilot' && d.plMode) dev.plMode = d.plMode;
+    if (d.kind === 'light' && LIGHT_FIXTURES.includes(d.fixture as LightFixture) && d.fixture !== 'fluorescent') dev.fixture = d.fixture;
     if (d.kind === 'block') {
       // 「（左）」で終わる名前は左の端子の id と重なるので使わない
       const names = (d.terminals ?? []).filter((n) => typeof n === 'string' && n && !n.endsWith(BLOCK_LEFT_SUFFIX));

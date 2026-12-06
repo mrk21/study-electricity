@@ -1,5 +1,6 @@
-import { CATEGORIES, DEVICE_DEFS } from '../model/devices.ts';
+import { CATEGORIES, DEVICE_DEFS, LIGHT_FIXTURE_NAMES } from '../model/devices.ts';
 import type { Device, DeviceKind } from '../model/types.ts';
+import { LIGHT_FIXTURES } from '../model/types.ts';
 import type { PlaceItem, Tool } from '../editor/editorTypes.ts';
 
 interface Props {
@@ -59,6 +60,17 @@ export function Palette({ tool, onPick }: Props) {
           {Object.values(DEVICE_DEFS)
             .filter((d) => d.category === cat)
             .flatMap((d) => {
+              if (d.kind === 'light') {
+                // 照明器具は種類ごとに並べる（蛍光灯は既定なので fixture を書かない）
+                return LIGHT_FIXTURES.map((f) => {
+                  const item: PlaceItem = { kind: 'device', device: 'light', preset: f === 'fluorescent' ? {} : { fixture: f } };
+                  return (
+                    <button key={f} type="button" title={`${d.desc}（種類は、置いたあとプロパティで変えられる）`} className={same(tool, item) ? 'active' : ''} onClick={() => onPick(item)}>
+                      {LIGHT_FIXTURE_NAMES[f]}
+                    </button>
+                  );
+                });
+              }
               if (d.kind === 'outlet') {
                 return OUTLET_PRESETS.map(({ name, preset }) => {
                   const item: PlaceItem = { kind: 'device', device: 'outlet', preset };
