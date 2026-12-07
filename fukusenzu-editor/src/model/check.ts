@@ -746,7 +746,7 @@ function judge(ctx: Ctx, switches: Device[], stateLists: SwitchState[][], rows: 
               : '不明な点灯';
       const want = d.plMode === 'always' ? '常時点灯' : d.plMode === 'same' ? '同時点滅' : d.plMode === 'opposite' ? '異時点滅' : undefined;
       if (want && want !== behavior) {
-        add(ctx, 'error', 'pilot-mode', `${deviceName(d)}は${want}の指定ですが、${behavior}になっています。`, [d.id]);
+        add(ctx, 'error', 'pilot-mode', `${deviceName(d)}は点灯方式（プロパティ）が${want}ですが、${behavior}になっています。`, [d.id]);
       } else if (!want) {
         add(ctx, 'info', 'pilot-observed', `${deviceName(d)}は${behavior}になっています（点灯方式が未指定）。`, [d.id]);
       }

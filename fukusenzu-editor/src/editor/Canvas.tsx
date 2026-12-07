@@ -249,7 +249,7 @@ export function Canvas(props: Props) {
       const device: Device = { ...item.preset, id: newId('d'), kind: item.device, label: '', x: p.x, y: p.y, rotation: 0 };
       Object.assign(device, stackSnap(doc, device, p.x, p.y));
       if (item.device === 'block') device.terminals = ['1', '2', '3'];
-      if (item.device === 'pilot') device.plMode = 'same';
+      // パイロットランプの点灯方式は、施工条件を見て自分で選ぶ（置いたときは指定なし。チェックは実際の点灯方式を知らせるだけ）
       if (def.category === '電源') device.label = '';
       props.onCommit({ ...doc, devices: [...doc.devices, device] });
       props.onSelect({ type: 'device', id: device.id });
