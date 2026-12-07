@@ -1,8 +1,8 @@
 // 複線図データを変える操作（すべて新しい Doc を返す）。
 
-import type { Box, BreakerPoles, Device, Doc, Endpoint, Joint, Point, Rotation, Wire, WireColor, WireSize, WireStyle } from '../model/types.ts';
+import type { Box, BreakerPoles, Device, Doc, Endpoint, Joint, Memo, Point, Rotation, Wire, WireColor, WireSize, WireStyle } from '../model/types.ts';
 import { POLE_ORDER, isSubstitute } from '../model/substitute.ts';
-import { isJointEp, lookPatch, newId } from '../model/types.ts';
+import { MEMO_SIZE, isJointEp, lookPatch, newId } from '../model/types.ts';
 import { BLOCK_LEFT_SUFFIX, blockLeftId, blockTerminalNames, deviceSize, terminalDefs, terminalPos } from '../model/devices.ts';
 import { recommendSleeve } from '../model/sleeve.ts';
 import type { Selection } from './editorTypes.ts';
@@ -200,6 +200,8 @@ export function deleteSelection(doc: Doc, sel: Selection): Doc {
       return { ...doc, wires: doc.wires.filter((w) => w.id !== sel.id) };
     case 'region':
       return { ...doc, regions: doc.regions.filter((r) => r.id !== sel.id) };
+    case 'memo':
+      return { ...doc, memos: doc.memos.filter((m) => m.id !== sel.id) };
   }
 }
 
@@ -231,7 +233,7 @@ export function addJoint(doc: Doc, p: Point, box: Box | undefined): { doc: Doc; 
   return { doc: { ...doc, joints: [...doc.joints, joint] }, joint };
 }
 
-export function updateItem<K extends 'devices' | 'boxes' | 'joints' | 'wires' | 'regions' | 'cables'>(
+export function updateItem<K extends 'devices' | 'boxes' | 'joints' | 'wires' | 'regions' | 'cables' | 'memos'>(
   doc: Doc,
   key: K,
   id: string,
@@ -278,8 +280,44 @@ export function contentBounds(doc: Doc): { x: number; y: number; w: number; h: n
     addP(r.x + r.w, r.y + r.h);
   }
   for (const w of doc.wires) for (const p of w.points) addP(p.x, p.y, 10);
+  for (const m of doc.memos) {
+    const b = memoBounds(m);
+    addP(b.x, b.y, 4);
+    addP(b.x + b.w, b.y + b.h, 4);
+  }
   if (xs.length === 0) return { x: 0, y: 0, w: 1000, h: 700 };
   const x = Math.min(...xs);
   const y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+// ---------------------------------------------------------------- メモ
+
+/** メモの行の高さ（文字の大きさの何倍か） */
+export const MEMO_LINE = 1.3;
+/** 文字が空のメモに、編集画面だけで出す文字（書き出しには入れない） */
+export const MEMO_EMPTY = '（空のメモ）';
+
+export const memoSize = (m: Pick<Memo, 'size'>): number => m.size ?? MEMO_SIZE;
+
+/** i 行目（0 から）の文字の下のそろえ線（ベースライン）の y */
+export const memoBaseline = (m: Pick<Memo, 'y' | 'size'>, i: number): number => m.y + memoSize(m) * (1 + MEMO_LINE * i);
+
+/** 文字の幅の見積もり。全角は 1 文字ぶん、半角は 0.6 文字ぶん（DOM なしで測るため。選ぶ枠と書き出しの範囲に使うだけ） */
+export function textWidth(s: string, size: number): number {
+  let w = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    const half = c < 0x1100 || (c >= 0xff61 && c <= 0xff9f);
+    w += half ? size * 0.6 : size;
+  }
+  return w;
+}
+
+/** メモの文字が入る範囲。空のメモは MEMO_EMPTY の大きさにする（つかめるように） */
+export function memoBounds(m: Memo): { x: number; y: number; w: number; h: number } {
+  const size = memoSize(m);
+  const lines = (m.text.trim() ? m.text : MEMO_EMPTY).split('\n');
+  const w = Math.max(...lines.map((l) => textWidth(l, size)));
+  return { x: m.x, y: m.y, w, h: size * (MEMO_LINE * (lines.length - 1) + 1.25) };
 }

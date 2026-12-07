@@ -19,7 +19,7 @@ class MemoryStorage {
 const store = new MemoryStorage();
 (globalThis as { localStorage?: unknown }).localStorage = store;
 
-const { deleteDoc, docKey, listDocs, loadDoc, migrateLegacy, saveDoc } = await import('../src/storage.ts');
+const { deleteDoc, docKey, listDocs, loadDoc, migrateLegacy, normalizeDoc, saveDoc } = await import('../src/storage.ts');
 const { emptyDoc } = await import('../src/model/types.ts');
 const { sampleNo1 } = await import('../src/model/sample.ts');
 
@@ -78,4 +78,12 @@ test('一時的にあった「端子台（代用）」は、区画ごとの代�
     ],
   );
   assert.deepEqual(d?.wires[0].a, { device: 'tb_B', terminal: 'N' });
+});
+
+test('メモのない前の版の JSON はメモなしで読み、形のおかしいメモは外す', () => {
+  const { memos: _drop, ...old } = emptyDoc();
+  assert.deepEqual(normalizeDoc(old)?.memos, []);
+  const memo = { id: 'm1', x: 10, y: 20, text: '150mm', size: 16 };
+  const d = normalizeDoc({ ...emptyDoc(), memos: [memo, null, { id: 'm2', x: 'a', y: 0, text: 'x' }, { id: 'm3', x: 0, y: 0 }] });
+  assert.deepEqual(d?.memos, [memo]);
 });

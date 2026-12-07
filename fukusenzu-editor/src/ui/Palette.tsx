@@ -51,13 +51,23 @@ export function Palette({ tool, onPick }: Props) {
     { item: { kind: 'box', box: 'joint' }, name: 'ジョイントボックス（丸）' },
     { item: { kind: 'box', box: 'outlet' }, name: 'アウトレットボックス（四角）' },
     { item: { kind: 'box', box: 'pull' }, name: 'プルボックス（四角に ×）' },
-    { item: { kind: 'region' }, name: '施工省略の枠' },
+  ];
+  // 回路には関わらない、見た目だけの書き込み
+  const noteItems: { item: PlaceItem; name: string; title: string }[] = [
+    { item: { kind: 'memo' }, name: 'メモ（文字）', title: '電線の長さなど、好きな文字を図に書く（T）。置いた所でそのまま書ける。回路チェックと AI には渡さない' },
+    { item: { kind: 'region' }, name: '施工省略の枠', title: '施工省略の部分を囲む破線の枠' },
   ];
   return (
     <div className="palette">
       <h4>ボックス</h4>
       {boxItems.map(({ item, name }) => (
         <button key={name} type="button" className={same(tool, item) ? 'active' : ''} onClick={() => onPick(item)}>
+          {name}
+        </button>
+      ))}
+      <h4>書き込み</h4>
+      {noteItems.map(({ item, name, title }) => (
+        <button key={name} type="button" title={title} className={same(tool, item) ? 'active' : ''} onClick={() => onPick(item)}>
           {name}
         </button>
       ))}

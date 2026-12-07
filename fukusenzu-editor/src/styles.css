@@ -209,6 +209,18 @@ textarea {
 .wp-add:hover circle {
   fill: #dbeafe;
 }
+.memo-editor {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  border: 1px dashed #2563eb;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.94);
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  white-space: pre;
+}
 .canvas-hud {
   position: absolute;
   left: 8px;

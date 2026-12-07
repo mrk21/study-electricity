@@ -194,6 +194,24 @@ export interface Region {
   label: string;
 }
 
+/** メモの文字の大きさ（px） */
+export const MEMO_SIZES = [10, 12, 16, 20] as const;
+export const MEMO_SIZE = 12;
+
+/**
+ * 図に書き込む文字のメモ（電線の長さ、気づいたことなど）。見た目だけで、回路チェックにも AI にも渡さない。
+ * x, y は 1 行目の左上
+ */
+export interface Memo {
+  id: string;
+  x: number;
+  y: number;
+  /** 改行で複数行 */
+  text: string;
+  /** 文字の大きさ（px）。省略は MEMO_SIZE */
+  size?: number;
+}
+
 export interface RefFile {
   name: string;
   mediaType: string;
@@ -210,6 +228,8 @@ export interface Doc {
   wires: Wire[];
   cables: Cable[];
   regions: Region[];
+  /** 図に書き込んだメモ */
+  memos: Memo[];
   /** 施工条件などのメモ（AI に渡す） */
   conditions: string;
   /** 問題の単線図など（画像か PDF） */
@@ -228,6 +248,7 @@ export function emptyDoc(): Doc {
     wires: [],
     cables: [],
     regions: [],
+    memos: [],
     conditions: '',
     reference: [],
     links: [],

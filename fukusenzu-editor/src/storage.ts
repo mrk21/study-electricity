@@ -46,6 +46,10 @@ export function normalizeDoc(raw: unknown): Doc | null {
     joints: d.joints ?? [],
     cables: d.cables ?? [],
     regions: d.regions ?? [],
+    // メモは前の版の JSON にはない。形のおかしいものは外す
+    memos: (Array.isArray(d.memos) ? d.memos : []).filter(
+      (m) => m && typeof m.id === 'string' && typeof m.text === 'string' && Number.isFinite(m.x) && Number.isFinite(m.y),
+    ),
     reference: d.reference ?? [],
     links: Array.isArray(d.links) ? d.links.filter((s): s is string => typeof s === 'string') : [],
     conditions: d.conditions ?? '',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Box, BoxKind, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
 import { SUBSTITUTABLE } from '../model/substitute.ts';
-import { COLOR_NAMES, LIGHT_FIXTURES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
+import { COLOR_NAMES, LIGHT_FIXTURES, MEMO_SIZE, MEMO_SIZES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
 import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, hasPoles, lightFixture, terminalDefs } from '../model/devices.ts';
 import { describeSizes } from '../model/sleeve.ts';
 import { applyBoxRule, expectedMethod, METHOD_NAME, otherMethod, ruleText } from '../model/joinRule.ts';
@@ -9,6 +9,7 @@ import { endpointName } from '../model/check.ts';
 import type { Selection } from '../editor/editorTypes.ts';
 
 const BOX_NAMES: Record<BoxKind, string> = { joint: 'ジョイントボックス', outlet: 'アウトレットボックス', pull: 'プルボックス' };
+const MEMO_SIZE_NAMES: Record<(typeof MEMO_SIZES)[number], string> = { 10: '小', 12: '中', 16: '大', 20: '特大' };
 import {
   addTerminal,
   orthogonalize,
@@ -43,6 +44,7 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
           <li>「配線」（W）：端子 → 端子・接続点の順にクリック。ボックスの中の空きをクリックすると接続点を作る</li>
           <li>電線の色：1 黒、2 白、3 赤、4 緑、5 色問わず</li>
           <li>R：器具を回転、Delete：削除、Ctrl+Z / Ctrl+Y：元に戻す / やり直す</li>
+          <li>「メモ」（T）：クリックした所に文字を書く（電線の長さなど）。メモのダブルクリックか、選んで Enter で書き直す</li>
           <li>折れ点：電線を選ぶと線分の真ん中に ＋ が出る。＋ をドラッグで追加、□ をドラッグで移動、□ のダブルクリックか右クリックで削除（電線のダブルクリックでも追加）</li>
           <li>縦ホイールで拡大縮小、横ホイールで横スクロール、空いたところをドラッグでスクロール</li>
         </ul>
@@ -458,6 +460,43 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
         <button type="button" onClick={() => set({ a: w.b, b: w.a, points: [...w.points].reverse() })}>
           向きを入れ替える
         </button>
+        <button type="button" className="danger" onClick={onDelete}>
+          削除
+        </button>
+      </div>
+    );
+  }
+
+  if (selection.type === 'memo') {
+    const m = doc.memos.find((x) => x.id === selection.id);
+    if (!m) return null;
+    const set = (patch: Partial<typeof m>) => onCommit(updateItem(doc, 'memos', m.id, patch));
+    return (
+      <div className="panel-body">
+        <h4>メモ</h4>
+        <label>
+          文字（Enter で改行）
+          <textarea rows={Math.max(3, m.text.split('\n').length + 1)} value={m.text} onChange={(e) => set({ text: e.target.value })} />
+        </label>
+        <label>
+          文字の大きさ
+          <select
+            value={m.size ?? MEMO_SIZE}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              set({ size: v === MEMO_SIZE ? undefined : v });
+            }}
+          >
+            {MEMO_SIZES.map((v) => (
+              <option key={v} value={v}>
+                {MEMO_SIZE_NAMES[v]}（{v}px）
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="small muted">
+          図のメモをダブルクリック（または選んで Enter）すると、図の上でそのまま書き直せます。ドラッグで移動。見た目だけのメモなので、回路チェックと AI には渡しません。
+        </p>
         <button type="button" className="danger" onClick={onDelete}>
           削除
         </button>

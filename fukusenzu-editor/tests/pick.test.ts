@@ -37,3 +37,12 @@ test('同じ所をもう一度クリックすると、1 つ後ろを選ぶ。い
   // 重なっていなければ、切り替えない
   assert.equal(nextHit([{ type: 'wire', id: 'a' }], { type: 'wire', id: 'a' }), undefined);
 });
+
+test('メモも重なりに数える（メモの下の電線を、もう一度のクリックで選べる）', () => {
+  const hits = hitsFromElements(els('memo:m', 'wire:a'));
+  assert.deepEqual(hits, [
+    { type: 'memo', id: 'm' },
+    { type: 'wire', id: 'a' },
+  ]);
+  assert.deepEqual(nextHit(hits, { type: 'memo', id: 'm' }), { type: 'wire', id: 'a' });
+});

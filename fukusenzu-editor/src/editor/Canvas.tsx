@@ -1,15 +1,16 @@
 // 複線図を描く SVG キャンバス。ドラッグで移動、縦ホイールで拡大縮小、横ホイールで横スクロール、空いたところのドラッグでスクロール。
 // 配線モードでは、端子か接続点をクリックして始め、もう一方の端子か接続点をクリックして終える。
 // ボックスの中の空いたところをクリックすると、そこに接続点を作ってつなぐ。ボックスの外をクリックすると折れ点になる。
+// メモは、置いたところ（またはダブルクリック、Enter）でその場に書く欄を出す。書き終えるまでを、元に戻す 1 回分にする。
 
 import type { PointerEvent as RPointerEvent, RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Box, Device, Doc, Endpoint, Point, Wire, WireColor, WireSize, WireStyle } from '../model/types.ts';
+import type { Box, Device, Doc, Endpoint, Memo, Point, Wire, WireColor, WireSize, WireStyle } from '../model/types.ts';
 import { DEVICE_DEFS, terminalDefs, terminalPos } from '../model/devices.ts';
-import { newId, sameEp } from '../model/types.ts';
+import { MEMO_SIZE, newId, sameEp } from '../model/types.ts';
 import type { Selection, Tool } from './editorTypes.ts';
 import { DeviceBody, FONT, WIRE_STYLE, deviceBounds } from './symbols.tsx';
-import { addJoint, addWire, boxAt, contentBounds, epPos, snap, snapP, stackSnap } from './docOps.ts';
+import { MEMO_EMPTY, MEMO_LINE, addJoint, addWire, boxAt, contentBounds, epPos, memoBaseline, memoBounds, memoSize, snap, snapP, stackSnap, textWidth, updateItem } from './docOps.ts';
 import { ruleShort } from '../model/joinRule.ts';
 import { alongMid, isHorizontal, moveSegment, nearestLeg, nearestOn, outDir, polyLength, routeOf, shapeOf, wireShape } from './wireGeom.ts';
 import type { Hit } from './pick.ts';
@@ -39,7 +40,7 @@ type Drag =
   | { t: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean; world: Point }
   | {
       t: 'move';
-      target: 'device' | 'box' | 'joint' | 'region';
+      target: MoveTarget;
       id: string;
       start: Point;
       orig: Point;
@@ -51,10 +52,22 @@ type Drag =
   // 直角・曲線の線分を縦横に平行移動する。route：つかんだときの道筋（角だけ）、k：線分の番号
   | { t: 'segment'; wireId: string; route: Point[]; k: number; start: Point; moved: boolean };
 
+type MoveTarget = 'device' | 'box' | 'joint' | 'region' | 'memo';
+
 interface Draft {
   from: Endpoint;
   points: Point[];
 }
+
+/** その場で書いているメモ。base：書き始める前の図（取り消したら戻す）、fresh：置いたばかり（空のまま終えたら置かなかったことにする） */
+interface MemoEdit {
+  id: string;
+  base: Doc;
+  fresh: boolean;
+}
+
+/** メモの文字の色（器具の記号と見分けやすい、紙に鉛筆で書いたような濃い灰色） */
+const MEMO_COLOR = '#334155';
 
 /**
  * 選択モードで押したときの記録。hits：押した所にあるもの（手前から順）、prevSel：押す前の選択、
@@ -94,6 +107,10 @@ export function Canvas(props: Props) {
   const [stack, setStack] = useState<{ key: string; i: number; n: number } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const [edit, setEdit] = useState<MemoEdit | null>(null);
+  // 書き終える処理が 2 回走らないように（Esc のあとの blur など）、state とは別に持つ
+  const editRef = useRef<MemoEdit | null>(null);
+  const editMemo = edit ? doc.memos.find((m) => m.id === edit.id) : undefined;
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
@@ -130,10 +147,25 @@ export function Canvas(props: Props) {
         e.preventDefault();
         setDraft({ ...draft, points: draft.points.slice(0, -1) });
       }
+      // 選んでいるメモを Enter か F2 で書き直す（入力欄やボタンにいるときは、そちらの操作を優先）
+      const t = e.target as HTMLElement | null;
+      const busy = t && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(t.tagName);
+      if ((e.key === 'Enter' || e.key === 'F2') && !busy && !e.isComposing && selection?.type === 'memo') {
+        e.preventDefault();
+        startEdit(selection.id);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [draft]);
+  });
+
+  // 書いているメモが図から消えたら（別のファイルを開いたなど）、書く欄を閉じる
+  useEffect(() => {
+    if (edit && !editMemo) {
+      editRef.current = null;
+      setEdit(null);
+    }
+  }, [edit, editMemo]);
 
   // ホイールで拡大縮小（preventDefault のため passive: false で登録する）
   useEffect(() => {
@@ -227,6 +259,13 @@ export function Canvas(props: Props) {
       const box: Box = { id: newId('b'), kind: item.box, label, x: p.x, y: p.y, size: item.box === 'joint' ? 65 : 55, method: 'sleeve' };
       props.onCommit({ ...doc, boxes: [...doc.boxes, box] });
       props.onSelect({ type: 'box', id: box.id });
+    } else if (item.kind === 'memo') {
+      // 押した所が 1 行目の真ん中の高さになるように置き、そのまま書き始める
+      const memo: Memo = { id: newId('m'), x: snap(raw.x, 5), y: snap(raw.y - MEMO_SIZE * 0.65, 5), text: '' };
+      props.onDragStart();
+      props.onReplace({ ...doc, memos: [...doc.memos, memo] });
+      props.onSelect({ type: 'memo', id: memo.id });
+      openEdit({ id: memo.id, base: doc, fresh: true });
     } else {
       const region = { id: newId('r'), x: p.x - 80, y: p.y - 50, w: 160, h: 100, label: '施工省略' };
       props.onCommit({ ...doc, regions: [...doc.regions, region] });
@@ -235,8 +274,35 @@ export function Canvas(props: Props) {
     props.onToolDone();
   };
 
+  // ---------------------------------------------------------------- メモ
+  const openEdit = (e: MemoEdit) => {
+    editRef.current = e;
+    setEdit(e);
+  };
+
+  /** 置いてあるメモを書き直し始める */
+  const startEdit = (id: string) => {
+    if (editRef.current || !doc.memos.some((m) => m.id === id)) return;
+    props.onDragStart();
+    openEdit({ id, base: doc, fresh: false });
+  };
+
+  /** 書き終える。cancel：書く前に戻す。空になったメモは消す（置いたばかりなら、置かなかったことにする） */
+  const finishEdit = (cancel: boolean) => {
+    const e = editRef.current;
+    if (!e) return;
+    editRef.current = null;
+    setEdit(null);
+    const m = doc.memos.find((x) => x.id === e.id);
+    const text = m ? m.text.replace(/\s+$/, '') : '';
+    if (cancel || (!text && e.fresh)) props.onReplace(e.base);
+    else if (!text) props.onReplace({ ...doc, memos: doc.memos.filter((x) => x.id !== e.id) });
+    else if (m && text !== m.text) props.onReplace(updateItem(doc, 'memos', e.id, { text }));
+    props.onDragEnd();
+  };
+
   // ---------------------------------------------------------------- ポインタ
-  const startMove = (e: RPointerEvent, target: 'device' | 'box' | 'joint' | 'region', id: string, orig: Point) => {
+  const startMove = (e: RPointerEvent, target: MoveTarget, id: string, orig: Point) => {
     e.stopPropagation();
     if (e.button !== 0) return;
     props.onSelect({ type: target, id });
@@ -331,7 +397,7 @@ export function Canvas(props: Props) {
       });
       return;
     }
-    const g = d.target === 'joint' ? 5 : 10;
+    const g = d.target === 'joint' || d.target === 'memo' ? 5 : 10;
     const nx = snap(d.orig.x + dx, g);
     const ny = snap(d.orig.y + dy, g);
     if (d.target === 'device') {
@@ -340,6 +406,8 @@ export function Canvas(props: Props) {
       props.onReplace({ ...doc, devices: doc.devices.map((x) => (x.id === d.id ? { ...x, x: q.x, y: q.y } : x)) });
     } else if (d.target === 'region') {
       props.onReplace({ ...doc, regions: doc.regions.map((x) => (x.id === d.id ? { ...x, x: nx, y: ny } : x)) });
+    } else if (d.target === 'memo') {
+      props.onReplace({ ...doc, memos: doc.memos.map((x) => (x.id === d.id ? { ...x, x: nx, y: ny } : x)) });
     } else if (d.target === 'joint') {
       props.onReplace({ ...doc, joints: doc.joints.map((x) => (x.id === d.id ? { ...x, x: nx, y: ny } : x)) });
     } else {
@@ -475,6 +543,14 @@ export function Canvas(props: Props) {
    */
   const onDoubleClick = (e: React.MouseEvent) => {
     const press = pressRef.current;
+    const top = press?.hits[0];
+    if (top?.type === 'memo') {
+      // メモのダブルクリック：その場で書き直す（2 回目のクリックで後ろのものに切り替わっていても、メモに戻す）
+      props.onSelect(top);
+      setStack(null);
+      startEdit(top.id);
+      return;
+    }
     if (!press || press.hits[0]?.type !== 'wire') return;
     const sel = press.seqSel;
     const wireId = sel?.type === 'wire' && press.hits.some((h) => sameHit(h, sel)) ? sel.id : press.hits[0].id;
@@ -590,6 +666,49 @@ export function Canvas(props: Props) {
           </rect>
         ))}
       </g>
+    );
+  };
+
+  /** その場で書く欄。図の文字と同じ位置・大きさに重ねる（拡大縮小にも合わせる） */
+  const memoEditor = (m: Memo) => {
+    const size = memoSize(m) * view.scale;
+    const lineH = MEMO_LINE * size;
+    const lines = m.text.split('\n');
+    const pad = 3;
+    const w = Math.max(4 * size, ...lines.map((l) => textWidth(l, size))) + 1.5 * size;
+    return (
+      <textarea
+        className="memo-editor"
+        autoFocus
+        aria-label="メモ"
+        value={m.text}
+        wrap="off"
+        spellCheck={false}
+        style={{
+          left: (m.x - view.x) * view.scale - pad - 1,
+          // 行の中で文字は上下の真ん中に来るので、図の文字（ベースラインを 1 文字ぶん下に置く）より少し上になる。その分だけ下げる
+          top: (m.y - view.y) * view.scale - (lineH - size) / 2 - pad - 1 + 0.13 * size,
+          width: w + 2 * pad + 2,
+          height: lines.length * lineH + 2 * pad + 2,
+          padding: pad,
+          fontSize: size,
+          lineHeight: `${lineH}px`,
+          fontFamily: FONT,
+          color: MEMO_COLOR,
+        }}
+        onChange={(e) => props.onReplace(updateItem(doc, 'memos', m.id, { text: e.target.value }))}
+        onBlur={() => finishEdit(false)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return; // 日本語入力の変換中の Enter・Esc は変換に使う
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            finishEdit(true);
+          } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            finishEdit(false);
+          }
+        }}
+      />
     );
   };
 
@@ -840,6 +959,50 @@ export function Canvas(props: Props) {
           );
         })}
 
+        {/* メモ（器具や電線より手前。配線中は下の端子をクリックできるように素通りさせる） */}
+        {doc.memos.map((m) => {
+          if (edit?.id === m.id) return null; // 書いている間は、書く欄だけを出す
+          const size = memoSize(m);
+          const b = memoBounds(m);
+          const empty = !m.text.trim();
+          const frame = { x: b.x - 4, y: b.y - 3, width: b.w + 8, height: b.h + 6 };
+          return (
+            <g key={m.id} pointerEvents={wireMode ? 'none' : undefined}>
+              {isSel('memo', m.id) && <rect className="ui" {...frame} rx={3} fill="rgba(37,99,235,0.08)" stroke="#2563eb" strokeWidth={1.2} />}
+              {/* 白い縁取りで、下の電線と重なっても読めるようにする */}
+              <text
+                className={empty ? 'ui' : undefined}
+                fontSize={size}
+                fontFamily={FONT}
+                fill={empty ? '#94a3b8' : MEMO_COLOR}
+                stroke="#fff"
+                strokeWidth={size / 4}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                pointerEvents="none"
+              >
+                {(empty ? MEMO_EMPTY : m.text).split('\n').map((line, i) => (
+                  <tspan key={i} x={m.x} y={memoBaseline(m, i)}>
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+              <rect
+                className="ui memo-hit"
+                data-hit={hitAttr({ type: 'memo', id: m.id })}
+                {...frame}
+                fill="rgba(255,255,255,0.001)"
+                onPointerDown={(e) => {
+                  if (tool.mode === 'place') return; // 背景のクリックとして扱う
+                  startMove(e, 'memo', m.id, { x: m.x, y: m.y });
+                }}
+              >
+                <title>ドラッグで動かす。ダブルクリックか Enter で書き直す</title>
+              </rect>
+            </g>
+          );
+        })}
+
         {/* 選んでいる電線のつまみ。器具や接続点より手前に置いて、いつでもつかめるようにする */}
         {selWire && wireHandles(selWire.w, selWire.shape)}
 
@@ -856,13 +1019,15 @@ export function Canvas(props: Props) {
           />
         )}
       </svg>
+      {editMemo && memoEditor(editMemo)}
       <div className="canvas-hud">
         <button type="button" onClick={fit} title="全体を表示">
           全体表示
         </button>
         <span>{Math.round(view.scale * 100)}%</span>
         {wireMode && <span className="hint">{draft ? 'つなぐ先の端子・接続点をクリック（ボックスの中なら接続点を作る、外なら折れ点）。Esc で取り消し' : '端子か接続点をクリックして配線を始める（ボックスの中の空きをクリックすると接続点を作る）'}</span>}
-        {tool.mode === 'place' && <span className="hint">置く場所をクリック</span>}
+        {tool.mode === 'place' && <span className="hint">{tool.item.kind === 'memo' ? 'メモを書く場所をクリック' : '置く場所をクリック'}</span>}
+        {edit && <span className="hint">Enter で改行。Ctrl+Enter か図のほかの所をクリックで決定、Esc で取り消し。空にすると消える</span>}
         {tool.mode === 'select' && stack && selection && stack.key === hitAttr(selection) && (
           <span className="hint">{`ここには ${stack.n} 個重なっています（いま手前から ${stack.i + 1} 番目）。同じ所をもう一度クリックすると、後ろのものを選びます`}</span>
         )}

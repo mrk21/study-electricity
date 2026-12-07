@@ -265,7 +265,7 @@ export function App() {
   // 選んでいたものが消えたら選択を外す
   useEffect(() => {
     if (!selection) return;
-    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions };
+    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions, memo: doc.memos };
     if (!lists[selection.type].some((x) => x.id === selection.id)) setSelection(null);
   }, [doc, selection]);
 
@@ -300,6 +300,8 @@ export function App() {
         setTool({ mode: 'select' });
       } else if (e.key === 'w' || e.key === 'W') {
         setTool({ mode: 'wire' });
+      } else if (e.key === 't' || e.key === 'T') {
+        setTool({ mode: 'place', item: { kind: 'memo' } });
       } else if (e.key === 'r' || e.key === 'R') {
         rotateSelected();
       } else if (e.key >= '1' && e.key <= '5') {
@@ -429,6 +431,14 @@ export function App() {
           </button>
           <button type="button" className={tool.mode === 'wire' ? 'active' : ''} onClick={() => setTool({ mode: 'wire' })} title="W">
             配線
+          </button>
+          <button
+            type="button"
+            className={tool.mode === 'place' && tool.item.kind === 'memo' ? 'active' : ''}
+            onClick={() => setTool({ mode: 'place', item: { kind: 'memo' } })}
+            title="図に文字のメモ（電線の長さなど）を書く（T）。置いた所でそのまま書ける"
+          >
+            メモ
           </button>
           {WIRE_COLORS.map((c, i) => (
             <button

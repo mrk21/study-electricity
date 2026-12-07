@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Doc } from '../src/model/types.ts';
 import { emptyDoc } from '../src/model/types.ts';
-import { addTerminal, removeTerminal, renameTerminal, setBreakerPoles, setOutletProps, setSubstitute, stackSnap, terminalNameError, wiresAtTerminal } from '../src/editor/docOps.ts';
+import { addTerminal, contentBounds, deleteSelection, memoBaseline, memoBounds, removeTerminal, renameTerminal, setBreakerPoles, setOutletProps, setSubstitute, stackSnap, terminalNameError, textWidth, updateItem, wiresAtTerminal } from '../src/editor/docOps.ts';
 import { migrateDevice, terminalDefs, throughPairs } from '../src/model/devices.ts';
 
 function docWithBlock(): Doc {
@@ -143,4 +143,28 @@ test('代用の器具は、上の代用の器具のすぐ下に寄る', () => {
   const ry = { id: 'ry', kind: 'remoteRelay' as const, label: '', x: 0, y: 0, rotation: 0 as const, substitute: true };
   assert.deepEqual(stackSnap(doc, ry, 110, 150), { x: 100, y: 140 }); // B（高さ 40）の下端 120 に、RY（高さ 40）の上端
   assert.deepEqual(stackSnap(doc, ry, 300, 150), { x: 300, y: 150 });
+});
+
+test('メモの範囲：全角は 1 文字ぶん、半角は 0.6 文字ぶんの幅で、行の数だけ高くなる', () => {
+  assert.equal(textWidth('長さ', 10), 20);
+  assert.equal(textWidth('150mm', 10), 30);
+  assert.equal(textWidth('ｱｲ', 10), 12); // 半角カナは半角
+  const m = { id: 'm', x: 100, y: 50, text: 'A–B 間\n150mm' };
+  const b = memoBounds(m);
+  assert.deepEqual([b.x, b.y], [100, 50]);
+  assert.equal(b.w, textWidth('A–B 間', 12));
+  assert.equal(b.h, 12 * (1.3 + 1.25));
+  assert.equal(memoBaseline(m, 1), 50 + 12 * 2.3);
+  // 空のメモも、つかめる大きさにする
+  assert.ok(memoBounds({ ...m, text: '' }).w > 0);
+});
+
+test('メモは、全体表示と書き出しの範囲に入り、選んで消せる。文字と大きさを変えられる', () => {
+  const doc: Doc = { ...emptyDoc(), memos: [{ id: 'm', x: 1000, y: 800, text: '200mm' }] };
+  const b = contentBounds(doc);
+  assert.ok(b.x <= 1000 && b.x + b.w >= 1000 + textWidth('200mm', 12));
+  assert.ok(b.y <= 800 && b.y + b.h >= 800 + 12);
+  const edited = updateItem(doc, 'memos', 'm', { text: '250mm', size: 16 });
+  assert.deepEqual(edited.memos[0], { id: 'm', x: 1000, y: 800, text: '250mm', size: 16 });
+  assert.deepEqual(deleteSelection(doc, { type: 'memo', id: 'm' }).memos, []);
 });
