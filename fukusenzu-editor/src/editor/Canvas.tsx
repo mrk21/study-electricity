@@ -658,6 +658,15 @@ export function Canvas(props: Props) {
               ) : (
                 <rect x={b.x - b.size} y={b.y - b.size} width={b.size * 2} height={b.size * 2} {...common} />
               )}
+              {/* プルボックスは四角に ×（JIS C 0303）。× は薄く描いて、中の接続点の邪魔をしない */}
+              {b.kind === 'pull' && (
+                <path
+                  d={`M ${b.x - b.size} ${b.y - b.size} L ${b.x + b.size} ${b.y + b.size} M ${b.x + b.size} ${b.y - b.size} L ${b.x - b.size} ${b.y + b.size}`}
+                  stroke="#cbd5e1"
+                  strokeWidth={1.2}
+                  pointerEvents="none"
+                />
+              )}
               <text x={b.x + b.size * 0.75} y={b.y + b.size + 4} fontSize={13} fontFamily={FONT} fontWeight={700} fill="#222">
                 {b.label}
               </text>

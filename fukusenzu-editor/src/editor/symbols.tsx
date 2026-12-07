@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Device, Rotation, WireColor } from '../model/types.ts';
-import { breakerPoles, deviceSize, is250V, lightFixture, outletNote, terminalDefs } from '../model/devices.ts';
+import { METER_SYSTEMS, breakerPoles, deviceSize, is250V, lightFixture, outletNote, terminalDefs } from '../model/devices.ts';
 import { isSubstitute, substituteTerminals, substituteTitle } from '../model/substitute.ts';
 
 const STROKE = '#222';
@@ -168,18 +168,22 @@ function substituteInner(device: Device, terms: { y: number }[], ex: number): Re
  *   （官庁営繕部の標準図から抜粋）。蛍光灯は令和 8 年度候補問題 No.1・5 の施工省略の器具も同じ形
  * - ペンダント（丸に横線）、CL・CH・DL（丸に文字）：令和 8 年度上期の筆記 問 35・40 と配線図（../電気回路.md「図記号の追加」）
  * - 屋外灯（二重の丸を斜めの 4 本でつなぐ）：令和 8 年度上期の技能試験 No.13 の配線図（「屋外灯」と書いてある）
- * - 換気扇：資料で形を確かめていないので、丸の中に「換気扇」と書くだけにした
+ * - 蛍光灯の壁付（丸の壁側を塗る）：Panasonic の同じページと JIS C 0303:2000（kikakurui.com の画像）
+ * - 換気扇（丸の中に小さい丸 2 つ）と天井付（四角の中に小さい丸 2 つ）：JIS C 0303:2000（kikakurui.com の画像）。
+ *   令和 8 年度下期の筆記の配線図の便所（丸）と浴室（四角）。浴室の四角が天井付換気扇なのは、同じ間取りの令和元年度上期 問 45 の公式解答
  */
 function lightBody(device: Device, terms: { x: number; y: number }[], w: number): ReactNode {
   const rot = device.rotation;
   const fill = '#fff';
   const fixture = lightFixture(device);
-  if (fixture === 'fluorescent') {
+  if (fixture === 'fluorescent' || fixture === 'fluorescentWall') {
+    // 壁付は、丸の壁の側（端子と反対の上）の半分を黒くする（Panasonic の図は横長の四角の上側が黒い）
     return (
       <>
         {circleLeads(12, terms)}
         <rect x={-w / 2} y={-5} width={w} height={10} fill={fill} stroke={STROKE} strokeWidth={1.4} />
         <circle r={12} fill={fill} stroke={STROKE} strokeWidth={1.4} />
+        {fixture === 'fluorescentWall' && <path d="M -12 0 A 12 12 0 0 1 12 0 Z" fill={STROKE} />}
       </>
     );
   }
@@ -187,10 +191,15 @@ function lightBody(device: Device, terms: { x: number; y: number }[], w: number)
   const text = { ceiling: 'CL', chandelier: 'CH', downlight: 'DL' }[fixture as string];
   // 斜め 45° の向き
   const k = Math.SQRT1_2;
+  const square = fixture === 'fanCeiling';
   return (
     <>
-      {circleLeads(r, terms)}
-      <circle r={r} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+      {square ? terms.map((t, i) => line(t.x, r, t.x, t.y, `l${i}`)) : circleLeads(r, terms)}
+      {square ? (
+        <rect x={-r} y={-r} width={r * 2} height={r * 2} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+      ) : (
+        <circle r={r} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+      )}
       {fixture === 'wall' && <path d={`M 0 ${-r} A ${r} ${r} 0 0 0 0 ${r} Z`} fill={STROKE} />}
       {fixture === 'pendant' && line(-r, 0, r, 0)}
       {fixture === 'outdoor' && (
@@ -209,10 +218,11 @@ function lightBody(device: Device, terms: { x: number; y: number }[], w: number)
           {text}
         </T>
       )}
-      {fixture === 'fan' && (
-        <T x={0} y={0} rot={rot} size={7.5} weight={700}>
-          換気扇
-        </T>
+      {(fixture === 'fan' || fixture === 'fanCeiling') && (
+        <>
+          <circle cx={-r / 2} cy={0} r={r / 2} fill="none" stroke={STROKE} strokeWidth={1.4} />
+          <circle cx={r / 2} cy={0} r={r / 2} fill="none" stroke={STROKE} strokeWidth={1.4} />
+        </>
       )}
     </>
   );
@@ -227,19 +237,24 @@ function bodyFor(device: Device): ReactNode {
   switch (device.kind) {
     case 'source100':
     case 'source200':
-    case 'source3p': {
-      const volt = device.kind === 'source100' ? '1φ2W 100V' : device.kind === 'source200' ? '200V' : '3φ3W 200V';
+    case 'source3p':
+    case 'source1p3w': {
+      // 単相 3 線は「1φ3W」と「100/200V」の 2 行に分ける（1 行だと枠からはみ出す）
+      const volts = { source100: ['1φ2W 100V'], source200: ['200V'], source3p: ['3φ3W 200V'], source1p3w: ['1φ3W', '100/200V'] }[device.kind];
+      const top = volts.length > 1 ? -14 : -8;
       return (
         <>
           <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#fafafa" stroke={STROKE} strokeWidth={1.4} />
-          {/* 「電源」と電圧の 2 行は、ひとまとまりで立てる（1 行ずつ立てると、90° 回したとき横に並んで重なる） */}
+          {/* 「電源」と電圧の行は、ひとまとまりで立てる（1 行ずつ立てると、90° 回したとき横に並んで重なる） */}
           <g transform={rot ? `translate(-14 0) rotate(${-rot})` : 'translate(-14 0)'}>
-            <T x={0} y={-8} rot={0} size={12} weight={700}>
+            <T x={0} y={top} rot={0} size={12} weight={700}>
               電源
             </T>
-            <T x={0} y={9} rot={0} size={8}>
-              {volt}
-            </T>
+            {volts.map((v, i) => (
+              <T key={v} x={0} y={top + 17 + i * 10} rot={0} size={8}>
+                {v}
+              </T>
+            ))}
           </g>
           {terms.map((t) => (
             <T key={t.id} x={t.x - 11} y={t.y} rot={rot} size={10} weight={700}>
@@ -250,15 +265,16 @@ function bodyFor(device: Device): ReactNode {
       );
     }
     case 'breaker':
-    case 'elcb': {
-      // 遮断器：左が電源側、右が負荷側。極ごとに中でつながっている
+    case 'elcb':
+    case 'meter': {
+      // 遮断器・電力量計：左が電源側、右が負荷側。極（線）ごとに中でつながっている
       const poles = breakerPoles(device);
       const ys = terms.filter((t) => t.id.endsWith('_in')).map((t) => t.y);
       return (
         <>
           <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#fafafa" stroke={STROKE} strokeWidth={1.4} />
           <T x={0} y={-h / 2 + 9} rot={rot} size={11} weight={700}>
-            {device.kind === 'breaker' ? 'B' : 'BE'}
+            {device.kind === 'breaker' ? 'B' : device.kind === 'elcb' ? 'BE' : 'Wh'}
           </T>
           {poles.map((p, i) => (
             <g key={p}>
@@ -275,7 +291,7 @@ function bodyFor(device: Device): ReactNode {
             電源
           </T>
           <T x={0} y={h / 2 - 8} rot={rot} size={7} fill="#555">
-            {device.poles ?? '2P1E'}
+            {device.kind === 'meter' ? METER_SYSTEMS[device.poles ?? '2P1E'] : (device.poles ?? '2P1E')}
           </T>
           <T x={22} y={h / 2 - 8} rot={rot} size={7} fill="#555">
             負荷
@@ -331,8 +347,9 @@ function bodyFor(device: Device): ReactNode {
     case 'switchH':
     case 'switchL':
     case 'switch3':
-    case 'switch4': {
-      const suffix = { switch: '', switchH: 'H', switchL: 'L', switch3: '3', switch4: '4' }[device.kind];
+    case 'switch4':
+    case 'switchP': {
+      const suffix = { switch: '', switchH: 'H', switchL: 'L', switch3: '3', switch4: '4', switchP: 'P' }[device.kind];
       return (
         <>
           {terms.map((t, i) => line(Math.sign(t.x) * (w / 2), t.y, t.x, t.y, `l${i}`))}
@@ -343,7 +360,7 @@ function bodyFor(device: Device): ReactNode {
               {suffix}
             </T>
           )}
-          {device.kind !== 'switch' && device.kind !== 'switchH'
+          {device.kind !== 'switch' && device.kind !== 'switchH' && device.kind !== 'switchP'
             ? terms.map((t) => (
                 // 傍記（右寄り）と同じ高さの右の端子名は、傍記とくっつかないよう少し上に書く（3路の 0）
                 <T key={`n${t.id}`} x={t.x - Math.sign(t.x) * 13} y={t.x > 0 && t.y === 0 ? -9 : t.y} rot={rot} size={7} fill="#555">
@@ -499,7 +516,8 @@ function bodyFor(device: Device): ReactNode {
         </>
       );
     case 'remoteTrans':
-      // 単線図の記号（丸に T、傍記 R）を、一次側と二次側の端子付きで描く
+    case 'bellTrans':
+      // 単線図の記号（丸に T。傍記 R＝リモコン変圧器、B＝ベル変圧器。JIS C 0303 の小形変圧器）を、一次側と二次側の端子付きで描く
       return (
         <>
           {line(-30, -8, -12, -8, 'p1')}
@@ -511,7 +529,7 @@ function bodyFor(device: Device): ReactNode {
             T
           </T>
           <T x={7} y={7} rot={rot} size={8} weight={700}>
-            R
+            {device.kind === 'remoteTrans' ? 'R' : 'B'}
           </T>
           <T x={-22} y={-17} rot={rot} size={6} fill="#555">
             一次
@@ -519,6 +537,28 @@ function bodyFor(device: Device): ReactNode {
           <T x={22} y={-17} rot={rot} size={6} fill="#555">
             二次
           </T>
+        </>
+      );
+    case 'pushButton':
+      // 押しボタン：四角に黒丸（JIS C 0303。壁付は壁側を塗るが、ここでは描き分けない）
+      return (
+        <>
+          {line(-26, 0, -10, 0, 'l1')}
+          {line(10, 0, 26, 0, 'l2')}
+          <rect x={-10} y={-10} width={20} height={20} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+          <circle r={4.5} fill={STROKE} />
+        </>
+      );
+    case 'chime':
+      // チャイム：四角に四分音符（JIS C 0303）。音符は回しても立てる
+      return (
+        <>
+          {terms.map((t, i) => line(t.x, 14, t.x, t.y, `l${i}`))}
+          <rect x={-14} y={-14} width={28} height={28} fill={fill} stroke={STROKE} strokeWidth={1.6} />
+          <g transform={rot ? `rotate(${-rot})` : undefined}>
+            <ellipse cx={-2.5} cy={5} rx={4.2} ry={3} transform="rotate(-25 -2.5 5)" fill={STROKE} />
+            {line(1.3, 3.6, 1.3, -9, 'stem')}
+          </g>
         </>
       );
     case 'block': {

@@ -1,6 +1,6 @@
 // AI に渡すプロンプト。複線図のルールは、../電気回路.md と令和 8 年度上期の公式解答で確かめた内容だけを書く。
 
-import { CATEGORIES, DEVICE_DEFS, LIGHT_FIXTURE_NAMES, isBreakerKind } from '../src/model/devices.ts';
+import { CATEGORIES, DEVICE_DEFS, LIGHT_FIXTURE_NAMES, hasPoles } from '../src/model/devices.ts';
 import type { CheckReport } from '../src/model/check.ts';
 import type { AiDoc, IdMap } from '../src/model/aiFormat.ts';
 
@@ -14,9 +14,9 @@ function deviceCatalog(): string {
         def.kind === 'block'
           ? '（terminals で指定。右は端子名、左は「端子名（左）」）'
           : def.kind === 'outlet'
-            ? '（rating で決まる。125V：W, L／250V：X, Y。earth が none 以外なら E も）'
-            : isBreakerKind(def.kind)
-            ? '（poles で決まる。2P1E：N_in, L_in, N_out, L_out／2P2E：L1_in, L2_in, L1_out, L2_out／3P3E：R_in, S_in, T_in, R_out, S_out, T_out）'
+            ? '（rating で決まる。125V：W, L／250V：X, Y。earth が none 以外なら E も。防雨形（傍記 WP）は waterproof: true）'
+            : hasPoles(def.kind)
+            ? '（poles で決まる。2P1E：N_in, L_in, N_out, L_out／2P2E：L1_in, L2_in, L1_out, L2_out／3P2E：L1_in, N_in, L2_in, L1_out, N_out, L2_out／3P3E：R_in, S_in, T_in, R_out, S_out, T_out）'
             : def.terminals.map((t) => t.id).join(', ');
       lines.push(`- ${def.kind}（${def.name}）端子 [${terms}]：${def.desc}`);
       if (def.kind === 'light') {
@@ -32,7 +32,7 @@ const RULES = `# 複線図のルール
 1. 接地側（白）：電源から、ランプ類とコンセントへ直接つなぐ。スイッチには通さない。
 2. 非接地側（黒）：電源から、スイッチ、コンセント、自動点滅器・タイムスイッチの電源端子へつなぐ。ランプ類へ直接は行かない。
 3. 帰り線：スイッチから、そのスイッチで操作するランプ類へつなぐ。単線図の同じ記号（イ、ロ、ハ…）どうしが対応する。
-4. 電線どうしの接続は、すべてジョイントボックス（VVF 用、丸）かアウトレットボックス（四角）の中で行う。1 つの接続点に接続材を 1 個使う。
+4. 電線どうしの接続は、すべてジョイントボックス（VVF 用、丸）、アウトレットボックス（四角）、プルボックス（四角に ×、kind: pull）の中で行う。1 つの接続点に接続材を 1 個使う。
    同じ電位の線は、1 つのボックスの中では 1 つの接続点にまとめる。
 5. 白をつなぐ端子：ランプレセプタクルの受金ねじ部、引掛シーリングの接地側、コンセントの W 側、自動点滅器の 2、タイムスイッチの S2、配線用遮断器・漏電遮断器の N。
 6. 同じスイッチボックスに入るスイッチ・コンセントの間の渡り線は黒（非接地側）。
@@ -70,7 +70,7 @@ const FORMAT = `# 複線図の JSON
 - 露出形コンセントは、rotation 0 で端子が下を向く（左下が W、右下が L）。
 - 電源、自動点滅器、タイムスイッチ、リモコンリレー（主回路側）、端子台は、rotation 0 で端子が右を向く（90 で下、180 で左、270 で上）。
 - 問題が「端子台で代用」としている器具（遮断器、接地端子、タイムスイッチ、自動点滅器、リモコンリレー、電動機）は、その器具の部品に substitute: true を付ける。公式解答の複線図と同じく端子台の 1 区画として描かれ、図 2 の端子だけを持つ。1 つの端子台に並ぶ器具は、同じ x で縦に隙間なく並べる（例：R8 上期 No.4 は breaker（2P1E）と elcb（3P3E）、No.5 は breaker（2P1E）、elcb（2P2E）、ground、No.8 は remoteRelay 3 つ）。代用の遮断器の端子は負荷側の極の名前（2P1E：N、L／2P2E：L1、L2／3P3E：T、S、R）で、電源側は施工省略なので電源（source100 など）は置かない。代用のリモコンリレーの端子は a、b、代用の接地端子は E。実物が支給される器具（No.10 の配線用遮断器など）には付けない。
-- 単線図の B（配線用遮断器）・BE（漏電遮断器）は breaker・elcb で表し、poles を選ぶ（100V は 2P1E、単相 200V は 2P2E、三相 200V は 3P3E）。電源（source100 など）から遮断器の電源側（_in）へつなぎ、負荷側（_out）から回路へ配線する。（遮断器が実物で支給されるとき。端子台で代用するときは substitute を付ける。）遮断器は電源の右に置き、rotation 0 で電源側が左、負荷側が右になる。`;
+- 単線図の B（配線用遮断器）・BE（漏電遮断器）は breaker・elcb で表し、poles を選ぶ（100V は 2P1E、単相 200V は 2P2E、単相 3 線 100/200V（単線図の「3P」、住宅の主幹など）は 3P2E、三相 200V は 3P3E）。電源（source100 など）から遮断器の電源側（_in）へつなぎ、負荷側（_out）から回路へ配線する。（遮断器が実物で支給されるとき。端子台で代用するときは substitute を付ける。）遮断器は電源の右に置き、rotation 0 で電源側が左、負荷側が右になる。`;
 
 export function systemPrompt(): string {
   return `あなたは第二種電気工事士の技能試験の講師で、単線図から複線図を描くことと、複線図の添削が得意です。答えはすべて日本語で書きます。

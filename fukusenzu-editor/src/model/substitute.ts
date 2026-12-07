@@ -26,6 +26,8 @@ export interface SubTerminal {
 export const POLE_ORDER: Record<BreakerPoles, string[]> = {
   '2P1E': ['N', 'L'],
   '2P2E': ['L1', 'L2'],
+  // 単相 3 線（試験の図には出ていない。上から L1、N、L2 にした）
+  '3P2E': ['L1', 'N', 'L2'],
   // No.4 の図 2 と公式解答：上から T、S、R
   '3P3E': ['T', 'S', 'R'],
 };
@@ -34,7 +36,7 @@ const defaultPoles = (d: Pick<Device, 'kind' | 'poles'>): BreakerPoles => d.pole
 
 /** 代用の端子台の左に書く名前 */
 export function substituteTitle(d: Pick<Device, 'kind' | 'poles' | 'label'>): string {
-  const volt = (p: BreakerPoles) => (p === '3P3E' ? '3φ200V' : p === '2P2E' ? '200V' : '100V');
+  const volt = (p: BreakerPoles) => (p === '3P3E' ? '3φ200V' : p === '3P2E' ? '100/200V' : p === '2P2E' ? '200V' : '100V');
   const withLabel = (s: string) => (d.label ? `${s} ${d.label}` : s);
   switch (d.kind) {
     case 'breaker':
@@ -97,7 +99,7 @@ export function expandSubstitutes(
     for (const t of substituteTerminals(d, realTerminals(real))) termMap.set(`${d.id}|${t.id}`, { device: d.id, terminal: t.real });
     if (d.kind === 'breaker' || d.kind === 'elcb') {
       const poles = defaultPoles(d);
-      const srcKind: DeviceKind = poles === '2P1E' ? 'source100' : poles === '2P2E' ? 'source200' : 'source3p';
+      const srcKind: DeviceKind = poles === '2P1E' ? 'source100' : poles === '2P2E' ? 'source200' : poles === '3P2E' ? 'source1p3w' : 'source3p';
       const sid = `${d.id}#src`;
       extraOf.set(sid, d.id);
       devices.push({ id: sid, kind: srcKind, label: '', x: d.x, y: d.y, rotation: d.rotation, host: d.id, ...(d.group ? { group: d.group } : {}) });

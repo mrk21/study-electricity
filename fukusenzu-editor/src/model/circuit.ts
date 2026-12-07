@@ -2,10 +2,11 @@
 // 単相の電源は、非接地側（100V の L）を左の縦線、接地側（N）を右の縦線にして、その間にスイッチと負荷を横に並べる。
 // 左の縦線からスイッチの接点をたどって木の形にし、負荷は右の縦線へつなぐ。木の形にならないものは「入れられなかった器具」にする。
 // 三相の電源は、R・S・T の横線に負荷をつなぐだけ（三相の負荷は電動機くらいなので）。
+// 単相 3 線の電源は、L1–N（100V）、L2–N（100V）、L1–L2（200V）の 3 つの単相に分けて描く（何もつながっていない組は描かない）。
 
 import type { Device, DeviceKind, Doc } from './types.ts';
 import { isJointEp } from './types.ts';
-import { DEVICE_DEFS, hasTerminal, isBreakerKind, lightFixture, outletNote, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
+import { DEVICE_DEFS, hasTerminal, isBreakerKind, isFan, outletNote, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
 import { expandSubstitutes } from './substitute.ts';
 import { UnionFind, tkey } from './check.ts';
 import { epKey } from './types.ts';
@@ -96,12 +97,14 @@ const SHORT: Partial<Record<DeviceKind, string>> = {
   switchL: '確認表示灯内蔵',
   switch3: '3路',
   switch4: '4路',
+  switchP: 'プルスイッチ',
   autoBlink: '自動点滅器',
   timeSwitch: 'タイムスイッチ',
   remoteRelay: 'リモコンリレー',
   motor: '電動機',
   breaker: 'B',
   elcb: 'BE',
+  bellTrans: 'ベル変圧器',
 };
 
 export function partName(d: Device): string {
@@ -118,6 +121,8 @@ const LOAD_KIND: Partial<Record<DeviceKind, LoadKind>> = {
   pilot: 'pilot',
   outlet: 'outlet',
   outletExposed: 'outlet',
+  // ベル変圧器の一次側（いつも 100V がかかる。二次側は小勢力回路なので描かない）
+  bellTrans: 'internal',
 };
 
 /** 器具の中の回路（電源が要る器具） */
@@ -178,7 +183,10 @@ export function buildCircuit(input: Doc): Circuit {
   const omitted = new Set<string>();
   for (const d of doc.devices) {
     const sim = simSpec(d);
-    if (sim.type === 'source' || sim.type === 'through') continue;
+    if (sim.type === 'source' || sim.type === 'through') {
+      if (d.kind === 'meter' && isWired(d)) omitted.add('電力量計（Wh。電源から遮断器へそのまま通す）');
+      continue;
+    }
     if (!isWired(d)) {
       if (sim.type !== 'none' || d.kind === 'motor') out.unwired.push(item(d));
       continue;
@@ -197,7 +205,7 @@ export function buildCircuit(input: Doc): Circuit {
     }
     if (sim.type === 'lamp' || sim.type === 'pilot' || sim.type === 'outlet') {
       // 換気扇は電動機の記号で描く
-      const kind = d.kind === 'light' && lightFixture(d) === 'fan' ? 'motor' : (LOAD_KIND[d.kind] ?? 'lamp');
+      const kind = isFan(d) ? 'motor' : (LOAD_KIND[d.kind] ?? 'lamp');
       loads.push({ l: { t: 'load', kind, ...item(d) }, na: net(d, sim.a), nb: net(d, sim.b), owner: partName(d) });
       continue;
     }
@@ -219,6 +227,7 @@ export function buildCircuit(input: Doc): Circuit {
     if (d.kind === 'ground') omitted.add('接地極と接地線（緑）');
     else if (d.kind === 'remoteTrans' || d.kind === 'remoteSwitch') omitted.add('リモコンの操作回路（リモコン変圧器・リモコンスイッチ、24V）');
     else if (d.kind === 'block') omitted.add('汎用の端子台（中のつながりだけ使う）');
+    else if (d.kind === 'pushButton' || d.kind === 'chime') omitted.add('小勢力回路（ベル変圧器の二次側・押しボタン・チャイム）');
   }
   if (earthWire) omitted.add('接地極と接地線（緑）');
 
@@ -279,7 +288,7 @@ export function buildCircuit(input: Doc): Circuit {
       .filter((b) => isBreakerKind(b.kind) && terminalDefs(b).some((t) => terms.some((st) => net(b, t.id) === net(s, st))))
       .map((b) => ({ device: back(b.id), name: partName(b) }));
 
-    if (terms.length > 2) {
+    if (s.kind === 'source3p') {
       // 三相：負荷の端子が R・S・T のどれにつながるか
       const railNets = terms.map((t) => net(s, t));
       const tp: ThreePhase = { source: { device: back(s.id), name: sourceName, terms }, breakers, loads: [] };
@@ -300,9 +309,26 @@ export function buildCircuit(input: Doc): Circuit {
       continue;
     }
 
-    // 単相：接地側（電位 0）を右、もう一方を左。200V は L1 を左、L2 を右
+    // 単相：接地側（電位 0）を右、もう一方を左。200V は L1 を左、L2 を右。
+    // 単相 3 線は L1–N、L2–N、L1–L2 の順に分けて、何かつながった組だけ描く（どれにもなければ L1–N だけ）
+    if (s.kind === 'source1p3w') {
+      const pairs: [string, string, string][] = [
+        ['L1', 'N', '100V'],
+        ['L2', 'N', '100V'],
+        ['L1', 'L2', '200V'],
+      ];
+      const made = pairs.map(([hot, ret, volt]) => singlePhase(s, hot, ret, `${sourceName}（${hot}–${ret} ${volt}）`, breakers));
+      const shown = made.filter((sec) => sec.root.branches.length + sec.root.loads.length > 0);
+      out.sections.push(...(shown.length > 0 ? shown : [made[0]]));
+      continue;
+    }
     const ret = terms.find((t) => sim.potentials[t] === 0) ?? terms[terms.length - 1];
     const hot = terms.find((t) => t !== ret) ?? terms[0];
+    out.sections.push(singlePhase(s, hot, ret, sourceName, breakers));
+  }
+
+  /** 単相の 1 組（hot を左の縦線、ret を右の縦線）。スイッチをたどって木にし、負荷を置く。置いた負荷とスイッチは使用済みにする */
+  function singlePhase(s: Device, hot: string, ret: string, sourceName: string, breakers: Section['breakers']): Section {
     const hotNet = net(s, hot);
     const retNet = net(s, ret);
     if (hotNet === retNet) out.problems.push(`${sourceName}の ${hot} と ${ret} が、電線で直接つながっています（短絡）。`);
@@ -375,7 +401,7 @@ export function buildCircuit(input: Doc): Circuit {
       if (placed) placedLoads.add(e);
     }
     sortNode(root);
-    out.sections.push({ source: { device: back(s.id), name: sourceName, hot, ret }, breakers, root, retNet });
+    return { source: { device: back(s.id), name: sourceName, hot, ret }, breakers, root, retNet };
   }
 
   // 入れられなかった器具（器具ごとに 1 回）

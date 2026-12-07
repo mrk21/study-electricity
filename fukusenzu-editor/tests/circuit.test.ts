@@ -240,6 +240,113 @@ test('照明器具の種類：名前は種類の名前、換気扇は電動機�
   assert.ok(lay.prims.some((p) => p.p === 'sym' && p.kind === 'motor' && p.device === 'f'));
 });
 
+test('単相 3 線：L1–N と L2–N の 100V、L1–L2 の 200V に分けて描く。何もない組は描かない', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source1p3w'],
+        ['s', 'switch', { label: 'イ' }],
+        ['l', 'receptacle', { label: 'イ' }],
+        ['o', 'outlet', { rating: '20A250V', earth: 'E' }],
+      ],
+      [
+        ['src.L1', 's.a'],
+        ['s.b', 'l.L'],
+        ['l.W', 'src.N'],
+        ['src.L1', 'o.X'],
+        ['src.L2', 'o.Y'],
+      ],
+    ),
+  );
+  assert.deepEqual(
+    c.sections.map((x) => [x.source.name, x.source.hot, x.source.ret]),
+    [
+      ['電源 1φ3W 100/200V（L1–N 100V）', 'L1', 'N'],
+      ['電源 1φ3W 100/200V（L1–L2 200V）', 'L1', 'L2'],
+    ],
+  );
+  assert.deepEqual(show(c.sections[0].root), ['[片切 イ]', '  (ランプレセプタクル イ)']);
+  assert.deepEqual(show(c.sections[1].root), ['(コンセント 20A 250V E)']);
+  assert.deepEqual(c.threePhase, []);
+  assert.deepEqual([c.leftovers, c.problems], [[], []]);
+});
+
+test('電力量計と 3P2E の遮断器：極ごとに通り抜ける。回路図の遮断器は B だけで、電力量計は描かないものに入る', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source1p3w'],
+        ['wh', 'meter', { poles: '3P2E' }],
+        ['b', 'breaker', { poles: '3P2E' }],
+        ['l', 'receptacle'],
+        ['k', 'receptacle'],
+      ],
+      [
+        ['src.L1', 'wh.L1_in'],
+        ['src.N', 'wh.N_in'],
+        ['src.L2', 'wh.L2_in'],
+        ['wh.L1_out', 'b.L1_in'],
+        ['wh.N_out', 'b.N_in'],
+        ['wh.L2_out', 'b.L2_in'],
+        ['b.L1_out', 'l.L'],
+        ['b.N_out', 'l.W'],
+        ['b.L2_out', 'k.L'],
+        ['b.N_out', 'k.W'],
+      ],
+    ),
+  );
+  assert.deepEqual(
+    c.sections.map((x) => [x.source.hot, x.source.ret, x.breakers.map((b) => b.name), show(x.root)]),
+    [
+      ['L1', 'N', ['B'], ['(ランプレセプタクル)']],
+      ['L2', 'N', ['B'], ['(ランプレセプタクル)']],
+    ],
+  );
+  assert.ok(c.omitted.some((o) => o.startsWith('電力量計')));
+});
+
+test('ベル変圧器の一次側は L と N の間の負荷。押しボタンとチャイムは小勢力回路として描かない', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['t', 'bellTrans'],
+        ['p', 'pushButton'],
+        ['ch', 'chime'],
+      ],
+      [
+        ['src.L', 't.P1'],
+        ['src.N', 't.P2'],
+        ['t.S1', 'p.a'],
+        ['p.b', 'ch.a'],
+        ['ch.b', 't.S2'],
+      ],
+    ),
+  );
+  assert.deepEqual(show(c.sections[0].root), ['(ベル変圧器)']);
+  assert.ok(c.omitted.some((o) => o.startsWith('小勢力回路')));
+  assert.deepEqual([c.leftovers, c.unwired], [[], []]);
+});
+
+test('天井付の換気扇も、回路図では電動機の記号', () => {
+  const c = buildCircuit(
+    make(
+      [
+        ['src', 'source100'],
+        ['s', 'switchP', { label: 'イ' }],
+        ['f', 'light', { label: 'イ', fixture: 'fanCeiling' }],
+      ],
+      [
+        ['src.L', 's.a'],
+        ['s.b', 'f.L'],
+        ['f.W', 'src.N'],
+      ],
+    ),
+  );
+  assert.deepEqual(show(c.sections[0].root), ['[プルスイッチ イ]', '  (換気扇（天井付） イ)']);
+  assert.equal(c.sections[0].root.branches[0].child.loads[0].t === 'load' && c.sections[0].root.branches[0].child.loads[0].kind, 'motor');
+});
+
 test('置き場所：線は縦か横だけで、数がおかしくない', () => {
   for (const doc of [sampleNo1(), emptyDoc()]) {
     const lay = layoutCircuit(buildCircuit(doc));

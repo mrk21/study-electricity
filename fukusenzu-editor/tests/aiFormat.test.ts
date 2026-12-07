@@ -65,3 +65,26 @@ test('照明器具の種類（fixture）が AI 用の JSON を通っても残る
   assert.equal(back.devices.find((d) => d.label === 'ニ')?.fixture, 'pendant');
   assert.equal(back.devices.find((d) => d.id === 'dz')?.fixture, undefined);
 });
+
+test('防雨形（WP）と電力量計の線式が AI 用の JSON を通っても残る', () => {
+  const doc = sampleNo1();
+  doc.devices.push({ id: 'wp', kind: 'outlet', label: '', x: 0, y: 0, rotation: 0, waterproof: true });
+  doc.devices.push({ id: 'wh', kind: 'meter', label: '', x: 0, y: 0, rotation: 0, poles: '3P2E' });
+  const { ai, ids } = toAiDoc(doc);
+  assert.equal(ai.devices.find((d) => d.id === ids.toShort.get('wp'))?.waterproof, true);
+  assert.equal(ai.devices.find((d) => d.id === ids.toShort.get('wh'))?.poles, '3P2E');
+  const { doc: back } = fromAiDoc(ai);
+  assert.equal(back.devices.find((d) => d.kind === 'outlet' && d.waterproof)?.waterproof, true);
+  assert.equal(back.devices.find((d) => d.kind === 'meter')?.poles, '3P2E');
+});
+
+test('プルボックスが AI 用の JSON を通っても残る。知らない形は丸（ジョイントボックス）にする', () => {
+  const doc = sampleNo1();
+  doc.boxes.push({ id: 'pb', kind: 'pull', label: 'P', x: 0, y: 0, size: 55, method: 'sleeve' });
+  const { ai } = toAiDoc(doc);
+  assert.ok(ai.boxes.some((b) => b.kind === 'pull'));
+  ai.boxes.push({ ...ai.boxes[0], id: 'zz', kind: 'nope' as never });
+  const { doc: back } = fromAiDoc(ai);
+  assert.equal(back.boxes.find((b) => b.label === 'P')?.kind, 'pull');
+  assert.equal(back.boxes.find((b) => b.id === 'zz')?.kind, 'joint');
+});

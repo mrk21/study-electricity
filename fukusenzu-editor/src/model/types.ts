@@ -4,6 +4,8 @@ export const DEVICE_KINDS = [
   'source100',
   'source200',
   'source3p',
+  'source1p3w',
+  'meter',
   'breaker',
   'elcb',
   'receptacle',
@@ -16,6 +18,7 @@ export const DEVICE_KINDS = [
   'switchL',
   'switch3',
   'switch4',
+  'switchP',
   'outlet',
   'outletExposed',
   'autoBlink',
@@ -23,6 +26,9 @@ export const DEVICE_KINDS = [
   'remoteRelay',
   'remoteTrans',
   'remoteSwitch',
+  'bellTrans',
+  'pushButton',
+  'chime',
   'block',
   'motor',
   'ground',
@@ -30,7 +36,7 @@ export const DEVICE_KINDS = [
 
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
-export const BREAKER_POLES = ['2P1E', '2P2E', '3P3E'] as const;
+export const BREAKER_POLES = ['2P1E', '2P2E', '3P2E', '3P3E'] as const;
 
 /** コンセントの定格。傍記がなければ 15A125V（../電気回路.md「コンセントの種類と形」） */
 export const OUTLET_RATINGS = ['15A125V', '20A125V', '15A250V', '20A250V'] as const;
@@ -69,7 +75,7 @@ export type PilotMode = 'always' | 'same' | 'opposite';
  * 照明器具（kind: light）の種類。どれも端子は W・L で、複線図では同じランプ類として扱う（換気扇も同じ扱い）。
  * 記号を描き分けるだけ。指定がなければ蛍光灯
  */
-export const LIGHT_FIXTURES = ['fluorescent', 'incandescent', 'wall', 'pendant', 'ceiling', 'chandelier', 'downlight', 'outdoor', 'fan'] as const;
+export const LIGHT_FIXTURES = ['fluorescent', 'fluorescentWall', 'incandescent', 'wall', 'pendant', 'ceiling', 'chandelier', 'downlight', 'outdoor', 'fan', 'fanCeiling'] as const;
 export type LightFixture = (typeof LIGHT_FIXTURES)[number];
 
 export type JoinMethod = 'sleeve' | 'connector';
@@ -97,12 +103,14 @@ export interface Device {
   fixture?: LightFixture;
   /** 汎用の端子台だけ：端子の名前 */
   terminals?: string[];
-  /** 遮断器だけ：極と素子の数（2P1E＝100V、2P2E＝単相 200V、3P3E＝三相 200V） */
+  /** 遮断器と電力量計だけ：極と素子の数（2P1E＝100V、2P2E＝単相 200V、3P2E＝単相 3 線 100/200V、3P3E＝三相 200V）。電力量計は相と線式だけを表す */
   poles?: BreakerPoles;
   /** 埋込コンセントだけ：定格（既定 15A125V）、接地（既定 none）、口数（既定 1） */
   rating?: OutletRating;
   earth?: OutletEarth;
   ports?: number;
+  /** 埋込コンセントだけ：防雨形（傍記 WP） */
+  waterproof?: boolean;
   /** 端子台で代用する（遮断器、接地極、タイムスイッチ、自動点滅器、リモコンリレー、電動機）。端子台の 1 区画として描く */
   substitute?: boolean;
   /** 回路チェックの中だけ：端子台で代用した器具（とそれに足した電源）の、元の器具の id */
@@ -110,10 +118,17 @@ export interface Device {
   note?: string;
 }
 
-/** ジョイントボックス（丸）またはアウトレットボックス（四角） */
+/**
+ * ボックスの形：joint＝VVF 用ジョイントボックス（丸）、outlet＝アウトレットボックス（四角。JIS C 0303 ではジョイントボックス）、
+ * pull＝プルボックス（四角に ×）。どれも中で電線を接続できる
+ */
+export const BOX_KINDS = ['joint', 'outlet', 'pull'] as const;
+export type BoxKind = (typeof BOX_KINDS)[number];
+
+/** ジョイントボックス（丸）、アウトレットボックス（四角）、プルボックス（四角に ×） */
 export interface Box {
   id: string;
-  kind: 'joint' | 'outlet';
+  kind: BoxKind;
   label: string;
   x: number;
   y: number;

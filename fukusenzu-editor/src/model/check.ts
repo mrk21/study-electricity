@@ -729,7 +729,8 @@ function judge(ctx: Ctx, switches: Device[], stateLists: SwitchState[][], rows: 
     const sim = simSpec(d);
     if (sim.type === 'outlet') {
       if (valid.some((r) => !r.values[d.id])) {
-        add(ctx, 'error', 'outlet-dead', `${deviceName(d)}に電圧がかからない状態があります。コンセントはスイッチを通さずに電源につなぎます。`, [d.id]);
+        const what = d.kind === 'bellTrans' ? 'ベル変圧器の一次側' : 'コンセント';
+        add(ctx, 'error', 'outlet-dead', `${deviceName(d)}に電圧がかからない状態があります。${what}はスイッチを通さずに電源につなぎます。`, [d.id]);
       }
     } else if (sim.type === 'pilot') {
       const label = normLabel(d.label);

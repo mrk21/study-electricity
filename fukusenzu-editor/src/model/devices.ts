@@ -113,6 +113,36 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     sim: { type: 'source', potentials: { R: 1, S: 0, T: -1 } },
     desc: '三相 200V。端子 R＝赤、S＝白（接地側）、T＝黒（公式解答の例）',
   },
+  // 単相 3 線式：住宅の引込み（筆記の配線図の「1φ3W 100/200V」）。L1–N と L2–N が 100V、L1–L2 が 200V。
+  // 「黒にする」チェックは L1 だけ（L2 の色は施工条件しだいなので調べない）
+  source1p3w: {
+    kind: 'source1p3w',
+    name: '電源 1φ3W 100/200V',
+    short: '電源1φ3W',
+    category: '電源',
+    w: 80,
+    h: 70,
+    terminals: [
+      { id: 'L1', x: 40, y: -20 },
+      { id: 'N', x: 40, y: 0 },
+      { id: 'L2', x: 40, y: 20 },
+    ],
+    sim: { type: 'source', potentials: { L1: 1, N: 0, L2: -1 }, line100: 'L1' },
+    desc: '単相 3 線式 100/200V（住宅の引込み）。端子 L1・L2＝非接地側（対地電圧 100V）、N＝中性線（接地側、白）。L1–N と L2–N が 100V、L1–L2 が 200V',
+  },
+  // 電力量計：遮断器と同じく、極（線）ごとに電源側と負荷側がつながるだけ（hasPoles）
+  meter: {
+    kind: 'meter',
+    name: '電力量計（Wh）',
+    short: 'Wh',
+    category: '電源',
+    w: 64,
+    h: 60,
+    terminals: [],
+    sim: { type: 'through' },
+    ownLabels: true,
+    desc: '単線図の Wh（電力量計）。遮断器と同じく、左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ線どうしがつながる。poles で線式を選ぶ：2P1E（単相 2 線 100V：N・L）、2P2E（単相 2 線 200V：L1・L2）、3P2E（単相 3 線：L1・N・L2）、3P3E（三相 3 線：R・S・T）',
+  },
   // 遮断器：電源側（_in）と負荷側（_out）に端子があり、中で極ごとにつながる。端子は poles で決まる（breakerTerminals）。
   // 試験で端子台で代用するとき（R8 上期 No.4、No.5）は substitute を付ける（substitute.ts）。
   breaker: {
@@ -125,7 +155,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     terminals: [],
     sim: { type: 'through' },
     ownLabels: true,
-    desc: '単線図の B。左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ極どうしがつながる。poles で極を選ぶ：2P1E（100V、極 N・L）、2P2E（単相 200V、極 L1・L2）、3P3E（三相 200V、極 R・S・T）。N は接地側（白、施工条件「記号 N の端子に白」）',
+    desc: '単線図の B。左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ極どうしがつながる。poles で極を選ぶ：2P1E（100V、極 N・L）、2P2E（単相 200V、極 L1・L2）、3P2E（単相 3 線 100/200V の主幹など、極 L1・N・L2。単線図では「3P」）、3P3E（三相 200V、極 R・S・T）。N は接地側（白、施工条件「記号 N の端子に白」）',
   },
   elcb: {
     kind: 'elcb',
@@ -137,7 +167,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     terminals: [],
     sim: { type: 'through' },
     ownLabels: true,
-    desc: '単線図の BE（過負荷保護付）。端子と poles は breaker と同じ（_in＝電源側、_out＝負荷側。2P1E は N・L、2P2E は L1・L2、3P3E は R・S・T）',
+    desc: '単線図の BE（過負荷保護付）。端子と poles は breaker と同じ（_in＝電源側、_out＝負荷側。2P1E は N・L、2P2E は L1・L2、3P2E は L1・N・L2、3P3E は R・S・T）',
   },
   receptacle: {
     kind: 'receptacle',
@@ -181,7 +211,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     h: 28,
     terminals: lampTerms(22),
     sim: { type: 'lamp', a: 'L', b: 'W' },
-    desc: '蛍光灯、白熱灯、ペンダント、シーリング（CL）、シャンデリア（CH）、埋込器具（DL）、屋外灯、換気扇などのランプ類（試験では施工省略が多い）。fixture で種類を指定する（記号が変わるだけ）。端子 W＝接地側（白）、L＝もう一方',
+    desc: '蛍光灯（天井付・壁付）、白熱灯、ペンダント、シーリング（CL）、シャンデリア（CH）、埋込器具（DL）、屋外灯、換気扇（壁付・天井付）などのランプ類（試験では施工省略が多い）。fixture で種類を指定する（記号が変わるだけ）。端子 W＝接地側（白）、L＝もう一方',
   },
   pilot: {
     kind: 'pilot',
@@ -289,6 +319,20 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
       ],
     },
     desc: '端子 1、2、3、4。「1-2 と 3-4（まっすぐ）」と「1-4 と 2-3（たすき掛け）」が切り替わる',
+  },
+  switchP: {
+    kind: 'switchP',
+    name: 'プルスイッチ（P）',
+    short: 'P',
+    category: 'スイッチ',
+    w: 36,
+    h: 24,
+    terminals: [
+      { id: 'a', x: -26, y: 0 },
+      { id: 'b', x: 26, y: 0 },
+    ],
+    sim: { type: 'switch', states: ONOFF('a', 'b') },
+    desc: '単線図の ●P。ひもを引いて入・切する片切スイッチ（照明器具に付いているもの）。端子 a、b（極性なし）で、結線は片切スイッチと同じ',
   },
   // 埋込コンセント：定格・接地・口数はプロパティで選ぶ。端子は定格と接地で決まる（outletTerminals）
   outlet: {
@@ -416,6 +460,53 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     ownLabels: true,
     desc: '2 本式のリモコンスイッチ。端子 TR＝変圧器側（白の口出線）、RY＝リレー側（赤の口出線）。押している間だけ閉じ、リモコンリレーの入・切を切り替える。結線はリモコン変圧器の二次側 → TR、RY → リモコンリレーの操作側 c1、リレーの c2 → 変圧器の二次側のもう一方。label は操作するリモコンリレーと同じ記号（イ、ロ…）。主回路の点灯の計算には入らない（リレーの入・切で計算する）。R8 上期 No.8 では施工省略',
   },
+  // 小勢力回路（玄関のチャイムなど）：ベル変圧器の一次側は 100V の回路の負荷（いつも電圧がかかる）、二次側から押しボタン・チャイムへ。
+  // 二次側は小勢力回路なので、回路チェックの計算には入れない
+  bellTrans: {
+    kind: 'bellTrans',
+    name: 'ベル変圧器（T）',
+    short: 'ベル変圧器',
+    category: 'その他',
+    w: 60,
+    h: 44,
+    terminals: [
+      { id: 'P1', x: -30, y: -8 },
+      { id: 'P2', x: -30, y: 8 },
+      { id: 'S1', x: 30, y: -8, optional: true },
+      { id: 'S2', x: 30, y: 8, optional: true },
+    ],
+    sim: { type: 'outlet', a: 'P1', b: 'P2' },
+    ownLabels: true,
+    desc: '単線図の丸に T（ベル変圧器）。左が一次側 P1、P2（100V。コンセントと同じく、スイッチを通さずに電源の非接地側と接地側へ）、右が二次側 S1、S2（小勢力回路：押しボタン・チャイムへ。つながなくてよい）',
+  },
+  pushButton: {
+    kind: 'pushButton',
+    name: '押しボタン',
+    short: '押しボタン',
+    category: 'その他',
+    w: 36,
+    h: 24,
+    terminals: [
+      { id: 'a', x: -26, y: 0 },
+      { id: 'b', x: 26, y: 0 },
+    ],
+    sim: { type: 'none' },
+    desc: '小勢力回路の押しボタン（玄関のチャイム用など）。端子 a、b（極性なし）。ベル変圧器の二次側とチャイムの間に入れる。回路チェックの計算には入らない',
+  },
+  chime: {
+    kind: 'chime',
+    name: 'チャイム',
+    short: 'チャイム',
+    category: 'その他',
+    w: 36,
+    h: 36,
+    terminals: [
+      { id: 'a', x: -10, y: 24 },
+      { id: 'b', x: 10, y: 24 },
+    ],
+    sim: { type: 'none' },
+    desc: '小勢力回路のチャイム。端子 a、b（極性なし）。ベル変圧器の二次側から押しボタンを通してつなぐ。回路チェックの計算には入らない',
+  },
   block: {
     kind: 'block',
     name: '端子台（汎用）',
@@ -466,6 +557,7 @@ export function deviceDef(kind: DeviceKind): DeviceDef {
  */
 export const LIGHT_FIXTURE_NAMES: Record<LightFixture, string> = {
   fluorescent: '蛍光灯',
+  fluorescentWall: '蛍光灯（壁付）',
   incandescent: '白熱灯（天井付）',
   wall: '白熱灯（壁付）',
   pendant: 'ペンダント',
@@ -474,7 +566,11 @@ export const LIGHT_FIXTURE_NAMES: Record<LightFixture, string> = {
   downlight: '埋込器具（DL）',
   outdoor: '屋外灯',
   fan: '換気扇',
+  fanCeiling: '換気扇（天井付）',
 };
+
+/** 換気扇（回路図では電動機の記号で描く） */
+export const isFan = (d: Pick<Device, 'kind' | 'fixture'>) => d.kind === 'light' && (lightFixture(d) === 'fan' || lightFixture(d) === 'fanCeiling');
 
 export const lightFixture = (d: Pick<Device, 'fixture'>): LightFixture =>
   d.fixture && d.fixture in LIGHT_FIXTURE_NAMES ? d.fixture : 'fluorescent';
@@ -485,9 +581,14 @@ export function shortName(d: Pick<Device, 'kind' | 'fixture'>): string {
 }
 
 /** 汎用の端子台は端子の数が変わるので、器具ごとに端子を求める */
-const POLE_NAMES: Record<BreakerPoles, string[]> = { '2P1E': ['N', 'L'], '2P2E': ['L1', 'L2'], '3P3E': ['R', 'S', 'T'] };
+const POLE_NAMES: Record<BreakerPoles, string[]> = { '2P1E': ['N', 'L'], '2P2E': ['L1', 'L2'], '3P2E': ['L1', 'N', 'L2'], '3P3E': ['R', 'S', 'T'] };
 
 export const isBreakerKind = (kind: DeviceKind) => kind === 'breaker' || kind === 'elcb';
+/** 極（線）ごとに電源側と負荷側の端子を持ち、中でつながる器具（遮断器と電力量計）。poles で端子が決まる */
+export const hasPoles = (kind: DeviceKind) => isBreakerKind(kind) || kind === 'meter';
+
+/** 電力量計の poles の読み方（電力量計に素子の数はないので、線式だけ。記号の中に書くので短く） */
+export const METER_SYSTEMS: Record<BreakerPoles, string> = { '2P1E': '1φ2W', '2P2E': '1φ2W', '3P2E': '1φ3W', '3P3E': '3φ3W' };
 
 /** 遮断器の極の名前（上から） */
 export function breakerPoles(device: Pick<Device, 'poles'>): string[] {
@@ -519,7 +620,7 @@ export const blockLeftId = (name: string) => `${name}${BLOCK_LEFT_SUFFIX}`;
 /** いつもつながっている端子の組（遮断器の極ごとの電源側と負荷側、汎用の端子台の左右） */
 export function throughPairs(device: Pick<Device, 'kind' | 'poles' | 'terminals'>): [string, string][] {
   if (device.kind === 'block') return blockTerminalNames(device).map((n) => [n, blockLeftId(n)]);
-  if (!isBreakerKind(device.kind)) return [];
+  if (!hasPoles(device.kind)) return [];
   return breakerPoles(device).map((p) => [`${p}_in`, `${p}_out`]);
 }
 
@@ -555,8 +656,8 @@ function outletTerminals(device: OutletProps): TerminalDef[] {
   ];
 }
 
-/** 単線図の傍記（例：2 20A 250V E）。15A125V・接地なし・1 口なら空 */
-export function outletNote(device: OutletProps): string {
+/** 単線図の傍記（例：2 20A 250V E、WP）。15A125V・接地なし・1 口・防雨形でないなら空 */
+export function outletNote(device: OutletProps & Pick<Device, 'waterproof'>): string {
   const parts: string[] = [];
   if ((device.ports ?? 1) > 1) parts.push(String(device.ports));
   const r = device.rating ?? '15A125V';
@@ -564,6 +665,7 @@ export function outletNote(device: OutletProps): string {
   else if (r === '15A250V') parts.push('250V');
   else if (r === '20A250V') parts.push('20A 250V');
   if ((device.earth ?? 'none') !== 'none') parts.push(device.earth as string);
+  if (device.waterproof) parts.push('WP');
   return parts.join(' ');
 }
 
@@ -599,7 +701,7 @@ export function terminalDefs(device: TermProps): TerminalDef[] {
 
 function realTerminalDefs(device: TermProps): TerminalDef[] {
   if (device.kind === 'outlet') return outletTerminals(device);
-  if (isBreakerKind(device.kind)) return breakerTerminals(device);
+  if (hasPoles(device.kind)) return breakerTerminals(device);
   if (device.kind === 'block') {
     // 端子ごとに右（端子名）と左（端子名（左））。中でつながる（throughPairs）
     const names = blockTerminalNames(device);
@@ -616,13 +718,13 @@ function realTerminalDefs(device: TermProps): TerminalDef[] {
 export function deviceSize(device: TermProps): { w: number; h: number } {
   const def = DEVICE_DEFS[device.kind];
   if (isSubstitute(device)) return { w: SUBSTITUTE_W, h: terminalDefs(device).length * 20 };
-  if (isBreakerKind(device.kind)) return { w: def.w, h: breakerPoles(device).length * 20 + 30 };
+  if (hasPoles(device.kind)) return { w: def.w, h: breakerPoles(device).length * 20 + 30 };
   if (device.kind === 'block') {
     const n = blockTerminalNames(device).length;
     return { w: SUBSTITUTE_W, h: Math.max(40, n * 20 + 20) };
   }
-  // 蛍光灯だけ横に長い。ほかの照明器具は丸（半径 16）
-  if (device.kind === 'light' && lightFixture(device) !== 'fluorescent') return { w: 36, h: 36 };
+  // 蛍光灯（天井付・壁付）だけ横に長い。ほかの照明器具は丸（半径 16）
+  if (device.kind === 'light' && !lightFixture(device).startsWith('fluorescent')) return { w: 36, h: 36 };
   return { w: def.w, h: def.h };
 }
 

@@ -26,7 +26,13 @@ const OUTLET_PRESETS: { name: string; preset: Partial<Device> }[] = [
   { name: 'コンセント 20A125V（20A）', preset: { rating: '20A125V' } },
   { name: 'コンセント 15A250V（250V E）', preset: { rating: '15A250V', earth: 'E' } },
   { name: 'コンセント 20A250V（20A 250V E）', preset: { rating: '20A250V', earth: 'E' } },
+  { name: '防雨形コンセント（WP）', preset: { waterproof: true } },
 ];
+
+/** 置いたときの既定（住宅の電力量計は単相 3 線） */
+const DEVICE_PRESETS: Partial<Record<DeviceKind, Partial<Device>>> = {
+  meter: { poles: '3P2E' },
+};
 
 /** 端子台で代用する器具（R8 上期 No.3・4・5・8・13 の図 2）。縦に並べて置くと 1 つの端子台になる */
 const SUBSTITUTE_PRESETS: { name: string; device: DeviceKind; preset: Partial<Device> }[] = [
@@ -44,6 +50,7 @@ export function Palette({ tool, onPick }: Props) {
   const boxItems: { item: PlaceItem; name: string }[] = [
     { item: { kind: 'box', box: 'joint' }, name: 'ジョイントボックス（丸）' },
     { item: { kind: 'box', box: 'outlet' }, name: 'アウトレットボックス（四角）' },
+    { item: { kind: 'box', box: 'pull' }, name: 'プルボックス（四角に ×）' },
     { item: { kind: 'region' }, name: '施工省略の枠' },
   ];
   return (
@@ -81,7 +88,8 @@ export function Palette({ tool, onPick }: Props) {
                   );
                 });
               }
-              const item: PlaceItem = { kind: 'device', device: d.kind };
+              const preset = DEVICE_PRESETS[d.kind];
+              const item: PlaceItem = preset ? { kind: 'device', device: d.kind, preset } : { kind: 'device', device: d.kind };
               return (
                 <button key={d.kind} type="button" title={d.desc} className={same(tool, item) ? 'active' : ''} onClick={() => onPick(item)}>
                   {d.name}

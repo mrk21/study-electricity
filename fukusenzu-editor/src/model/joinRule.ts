@@ -52,8 +52,9 @@ export function isSourceEnd(doc: Pick<Doc, 'devices'>, ep: Endpoint): boolean {
   if (isJointEp(ep)) return false;
   const d = doc.devices.find((x) => x.id === ep.device);
   if (!d) return false;
-  if (d.kind === 'source100' || d.kind === 'source200' || d.kind === 'source3p') return true;
+  if (d.kind === 'source100' || d.kind === 'source200' || d.kind === 'source3p' || d.kind === 'source1p3w') return true;
   if (d.kind === 'breaker' || d.kind === 'elcb') return !!d.substitute || ep.terminal.endsWith('_out');
+  if (d.kind === 'meter') return ep.terminal.endsWith('_out');
   return false;
 }
 

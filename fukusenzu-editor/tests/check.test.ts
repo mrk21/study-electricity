@@ -418,3 +418,47 @@ test('汎用の端子台の左右は中でつながる（左から入って右�
   assert.equal(report.rows.find((r) => r.states.join(',') === '入')?.values.lamp, true);
   assert.equal(report.rows.find((r) => r.states.join(',') === '切')?.values.lamp, false);
 });
+
+test('ベル変圧器：一次側をスイッチの先につなぐとエラー。二次側（小勢力回路）はつながなくてよい', () => {
+  const doc = emptyDoc();
+  doc.devices = [
+    { id: 'src', kind: 'source100', label: '', x: 0, y: 0, rotation: 0 },
+    { id: 's', kind: 'switch', label: 'イ', x: 0, y: 0, rotation: 0 },
+    { id: 't', kind: 'bellTrans', label: '', x: 0, y: 0, rotation: 0 },
+  ];
+  const w = (id: string, a: [string, string], b: [string, string], color: Wire['color']): Wire => ({
+    id,
+    a: { device: a[0], terminal: a[1] },
+    b: { device: b[0], terminal: b[1] },
+    color,
+    size: '1.6',
+    points: [],
+  });
+  doc.wires = [w('w1', ['src', 'N'], ['t', 'P2'], 'white'), w('w2', ['src', 'L'], ['t', 'P1'], 'black')];
+  assert.deepEqual(checkDoc(doc).issues.filter((i) => i.level !== 'info' && i.code !== 'terminal-open').map((i) => i.code), []);
+  assert.ok(!checkDoc(doc).issues.some((i) => i.code === 'terminal-open' && i.targets.includes('t')));
+  doc.wires = [w('w1', ['src', 'N'], ['t', 'P2'], 'white'), w('w2', ['src', 'L'], ['s', 'a'], 'black'), w('w3', ['s', 'b'], ['t', 'P1'], 'any')];
+  const dead = checkDoc(doc).issues.find((i) => i.code === 'outlet-dead');
+  assert.ok(dead?.message.includes('ベル変圧器の一次側'));
+});
+
+test('単相 3 線：N は接地側、L1–L2 の 200V コンセントは L1 と L2 につなぐとエラーなし', () => {
+  const doc = emptyDoc();
+  doc.devices = [
+    { id: 'src', kind: 'source1p3w', label: '', x: 0, y: 0, rotation: 0 },
+    { id: 'o', kind: 'outlet', label: '', x: 0, y: 0, rotation: 0, rating: '20A250V' },
+    { id: 'k', kind: 'outlet', label: '', x: 0, y: 0, rotation: 0 },
+  ];
+  const w = (id: string, a: [string, string], b: [string, string], color: Wire['color']): Wire => ({
+    id,
+    a: { device: a[0], terminal: a[1] },
+    b: { device: b[0], terminal: b[1] },
+    color,
+    size: '2.0',
+    points: [],
+  });
+  doc.wires = [w('w1', ['src', 'L1'], ['o', 'X'], 'black'), w('w2', ['src', 'L2'], ['o', 'Y'], 'red'), w('w3', ['src', 'L2'], ['k', 'L'], 'red'), w('w4', ['src', 'N'], ['k', 'W'], 'white')];
+  assert.deepEqual(errors(doc), []);
+  const row = checkDoc(doc).rows[0];
+  assert.deepEqual([row.values.o, row.values.k], [true, true]);
+});

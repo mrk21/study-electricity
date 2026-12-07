@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { Box, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
+import type { Box, BoxKind, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
 import { SUBSTITUTABLE } from '../model/substitute.ts';
 import { COLOR_NAMES, LIGHT_FIXTURES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
-import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, isBreakerKind, lightFixture, terminalDefs } from '../model/devices.ts';
+import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, hasPoles, lightFixture, terminalDefs } from '../model/devices.ts';
 import { describeSizes } from '../model/sleeve.ts';
 import { applyBoxRule, expectedMethod, METHOD_NAME, otherMethod, ruleText } from '../model/joinRule.ts';
 import { endpointName } from '../model/check.ts';
 import type { Selection } from '../editor/editorTypes.ts';
+
+const BOX_NAMES: Record<BoxKind, string> = { joint: 'ジョイントボックス', outlet: 'アウトレットボックス', pull: 'プルボックス' };
 import {
   addTerminal,
   orthogonalize,
@@ -141,15 +143,31 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
                 </select>
               </label>
             </div>
+            <label className="check">
+              <input type="checkbox" checked={!!d.waterproof} onChange={(e) => set({ waterproof: e.target.checked || undefined })} />
+              防雨形（傍記 WP。端子は変わらない）
+            </label>
           </>
         )}
-        {isBreakerKind(d.kind) && (
+        {hasPoles(d.kind) && d.kind !== 'meter' && (
           <label>
             極と素子（なくなる端子の電線は消える）
             <select value={d.poles ?? '2P1E'} onChange={(e) => onCommit(setBreakerPoles(doc, d.id, e.target.value as BreakerPoles))}>
               <option value="2P1E">2P1E（単相 100V：N・L）</option>
               <option value="2P2E">2P2E（単相 200V：L1・L2）</option>
+              <option value="3P2E">3P2E（単相 3 線 100/200V：L1・N・L2。単線図の「3P」）</option>
               <option value="3P3E">3P3E（三相 200V：R・S・T）</option>
+            </select>
+          </label>
+        )}
+        {d.kind === 'meter' && (
+          <label>
+            線式（なくなる端子の電線は消える）
+            <select value={d.poles ?? '2P1E'} onChange={(e) => onCommit(setBreakerPoles(doc, d.id, e.target.value as BreakerPoles))}>
+              <option value="2P1E">単相 2 線 100V（N・L）</option>
+              <option value="2P2E">単相 2 線 200V（L1・L2）</option>
+              <option value="3P2E">単相 3 線 100/200V（L1・N・L2）</option>
+              <option value="3P3E">三相 3 線 200V（R・S・T）</option>
             </select>
           </label>
         )}
@@ -193,7 +211,7 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
     }).length;
     return (
       <div className="panel-body">
-        <h4>{b.kind === 'joint' ? 'ジョイントボックス' : 'アウトレットボックス'}</h4>
+        <h4>{BOX_NAMES[b.kind]}</h4>
         <label>
           名前
           <input value={b.label} onChange={(e) => set({ label: e.target.value })} placeholder="例：A" />
@@ -272,9 +290,10 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
         )}
         <label>
           形
-          <select value={b.kind} onChange={(e) => set({ kind: e.target.value as 'joint' | 'outlet' })}>
+          <select value={b.kind} onChange={(e) => set({ kind: e.target.value as BoxKind })}>
             <option value="joint">丸（ジョイントボックス）</option>
             <option value="outlet">四角（アウトレットボックス）</option>
+            <option value="pull">四角に ×（プルボックス）</option>
           </select>
         </label>
         <label>

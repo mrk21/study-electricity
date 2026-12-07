@@ -3,6 +3,7 @@
 
 import type {
   Box,
+  BoxKind,
   BreakerPoles,
   Cable,
   Device,
@@ -23,9 +24,9 @@ import type {
   WireColor,
   WireSize,
 } from './types.ts';
-import { BREAKER_POLES, DEVICE_KINDS, LIGHT_FIXTURES, OUTLET_EARTHS, OUTLET_RATINGS, WIRE_COLORS, WIRE_SIZES, emptyDoc, isJointEp } from './types.ts';
+import { BOX_KINDS, BREAKER_POLES, DEVICE_KINDS, LIGHT_FIXTURES, OUTLET_EARTHS, OUTLET_RATINGS, WIRE_COLORS, WIRE_SIZES, emptyDoc, isJointEp } from './types.ts';
 import { SUBSTITUTABLE } from './substitute.ts';
-import { BLOCK_LEFT_SUFFIX, hasTerminal, isBreakerKind } from './devices.ts';
+import { BLOCK_LEFT_SUFFIX, hasPoles, hasTerminal } from './devices.ts';
 import { recommendSleeve } from './sleeve.ts';
 import { expectedMethod, normalizeMixed } from './joinRule.ts';
 
@@ -47,12 +48,13 @@ export interface AiDevice {
   rating?: OutletRating;
   earth?: OutletEarth;
   ports?: number;
+  waterproof?: boolean;
   substitute?: boolean;
 }
 
 export interface AiBox {
   id: string;
-  kind: 'joint' | 'outlet';
+  kind: BoxKind;
   label: string;
   x: number;
   y: number;
@@ -132,6 +134,7 @@ export const AI_DOC_SCHEMA = {
           rating: { type: 'string', enum: [...OUTLET_RATINGS] },
           earth: { type: 'string', enum: [...OUTLET_EARTHS] },
           ports: { type: 'integer', enum: [1, 2, 3] },
+          waterproof: { type: 'boolean' },
           substitute: { type: 'boolean' },
         },
         required: ['id', 'kind', 'label', 'x', 'y'],
@@ -143,7 +146,7 @@ export const AI_DOC_SCHEMA = {
         type: 'object',
         properties: {
           id: str,
-          kind: { type: 'string', enum: ['joint', 'outlet'] },
+          kind: { type: 'string', enum: [...BOX_KINDS] },
           label: str,
           x: num,
           y: num,
@@ -275,10 +278,11 @@ export function toAiDoc(doc: Doc): { ai: AiDoc; ids: IdMap } {
       ...(d.plMode ? { plMode: d.plMode } : {}),
       ...(d.kind === 'light' && d.fixture && d.fixture !== 'fluorescent' ? { fixture: d.fixture } : {}),
       ...(d.kind === 'block' && d.terminals ? { terminals: d.terminals } : {}),
-      ...(isBreakerKind(d.kind) ? { poles: d.poles ?? '2P1E' } : {}),
+      ...(hasPoles(d.kind) ? { poles: d.poles ?? '2P1E' } : {}),
       ...(d.kind === 'outlet' && d.rating && d.rating !== '15A125V' ? { rating: d.rating } : {}),
       ...(d.kind === 'outlet' && d.earth && d.earth !== 'none' ? { earth: d.earth } : {}),
       ...(d.kind === 'outlet' && (d.ports ?? 1) > 1 ? { ports: d.ports } : {}),
+      ...(d.kind === 'outlet' && d.waterproof ? { waterproof: true } : {}),
       ...(d.substitute ? { substitute: true } : {}),
     })),
     boxes: doc.boxes.map((b) => ({
@@ -366,12 +370,13 @@ export function fromAiDoc(ai: AiDoc, base?: Partial<Doc>): { doc: Doc; warnings:
       const names = (d.terminals ?? []).filter((n) => typeof n === 'string' && n && !n.endsWith(BLOCK_LEFT_SUFFIX));
       dev.terminals = names.length > 0 ? names : ['1', '2', '3'];
     }
-    if (isBreakerKind(d.kind)) dev.poles = BREAKER_POLES.includes(d.poles as BreakerPoles) ? d.poles : '2P1E';
+    if (hasPoles(d.kind)) dev.poles = BREAKER_POLES.includes(d.poles as BreakerPoles) ? d.poles : '2P1E';
     if (d.substitute === true && SUBSTITUTABLE.includes(d.kind)) dev.substitute = true;
     if (d.kind === 'outlet') {
       if (OUTLET_RATINGS.includes(d.rating as OutletRating) && d.rating !== '15A125V') dev.rating = d.rating;
       if (OUTLET_EARTHS.includes(d.earth as OutletEarth) && d.earth !== 'none') dev.earth = d.earth;
       if (d.ports === 2 || d.ports === 3) dev.ports = d.ports;
+      if (d.waterproof === true) dev.waterproof = true;
     }
     doc.devices.push(dev);
   }
@@ -384,11 +389,11 @@ export function fromAiDoc(ai: AiDoc, base?: Partial<Doc>): { doc: Doc; warnings:
     boxIds.add(b.id);
     doc.boxes.push({
       id: b.id,
-      kind: b.kind === 'outlet' ? 'outlet' : 'joint',
+      kind: BOX_KINDS.includes(b.kind) ? b.kind : 'joint',
       label: b.label ?? '',
       x: snap(b.x, 300),
       y: snap(b.y, 300),
-      size: b.kind === 'outlet' ? 55 : 65,
+      size: b.kind === 'joint' || !BOX_KINDS.includes(b.kind) ? 65 : 55,
       method: b.method === 'connector' ? 'connector' : 'sleeve',
       ...(aiMixed(b) ? { mixed: aiMixed(b) } : {}),
     });
