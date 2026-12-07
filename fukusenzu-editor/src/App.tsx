@@ -12,6 +12,7 @@ import { WIRE_STYLE } from './editor/symbols.tsx';
 import { Palette } from './ui/Palette.tsx';
 import { PropertyPanel } from './ui/PropertyPanel.tsx';
 import { CheckPanel } from './ui/CheckPanel.tsx';
+import { SingleLineView } from './editor/SingleLineView.tsx';
 import { ReviewPanel } from './ui/ReviewPanel.tsx';
 import { ProblemPanel } from './ui/ProblemPanel.tsx';
 import { ConvertDialog } from './ui/ConvertDialog.tsx';
@@ -110,8 +111,8 @@ export function App() {
   const [wireSize, setWireSize] = useState<WireSize>('1.6');
   const [wireLook, setWireLook] = useState<WireLook>(loadWireLook);
   const [highlights, setHighlights] = useState<Set<string>>(new Set());
-  // 複線図を描くか、そのつながりから描いた電気回路図を見るか
-  const [view, setView] = useState<'wiring' | 'circuit'>('wiring');
+  // 複線図を描くか、そこから作った単線図・電気回路図を見るか
+  const [view, setView] = useState<'wiring' | 'single' | 'circuit'>('wiring');
   // 配線や器具を置く操作を選んだら、複線図に戻る
   useEffect(() => {
     if (tool.mode !== 'select') setView('wiring');
@@ -558,11 +559,24 @@ export function App() {
             <button type="button" className={view === 'wiring' ? 'active' : ''} onClick={() => setView('wiring')}>
               複線図
             </button>
+            <button type="button" className={view === 'single' ? 'active' : ''} onClick={() => setView('single')} title="複線図の電線から作った単線図（見るだけ）">
+              単線図
+            </button>
             <button type="button" className={view === 'circuit' ? 'active' : ''} onClick={() => setView('circuit')} title="複線図のつながりから描いた電気回路図（見るだけ）">
               回路図
             </button>
             {view === 'circuit' && <span className="muted small">複線図のつながりから描いた電気回路図です（見るだけ）。記号をクリックすると、その器具を選びます。</span>}
           </div>
+          {view === 'single' && (
+            <SingleLineView
+              doc={doc}
+              selection={selection}
+              onSelect={(s) => {
+                setSelection(s);
+                if (s) setTab('props');
+              }}
+            />
+          )}
           {view === 'circuit' && (
             <CircuitView
               doc={doc}
@@ -573,7 +587,7 @@ export function App() {
               }}
             />
           )}
-          <div className="view-body" style={view === 'circuit' ? { display: 'none' } : undefined}>
+          <div className="view-body" style={view !== 'wiring' ? { display: 'none' } : undefined}>
             <Canvas
               doc={doc}
               selection={selection}
