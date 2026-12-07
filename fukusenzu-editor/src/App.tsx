@@ -117,6 +117,7 @@ export function App() {
     if (tool.mode !== 'select') setView('wiring');
   }, [tool.mode]);
   const [showColorLabels, setShowColorLabels] = useState(false);
+  const [showBundles, setShowBundles] = useState(true);
   const [fitSignal, setFitSignal] = useState(0);
   const [tab, setTab] = useState<Tab>('check');
   const [convertOpen, setConvertOpen] = useState(false);
@@ -265,7 +266,8 @@ export function App() {
   // 選んでいたものが消えたら選択を外す
   useEffect(() => {
     if (!selection) return;
-    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions, memo: doc.memos };
+    const bundles = [...new Set(doc.wires.map((w) => w.bundle).filter(Boolean))].map((id) => ({ id }));
+    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions, memo: doc.memos, bundle: bundles };
     if (!lists[selection.type].some((x) => x.id === selection.id)) setSelection(null);
   }, [doc, selection]);
 
@@ -302,6 +304,8 @@ export function App() {
         setTool({ mode: 'wire' });
       } else if (e.key === 't' || e.key === 'T') {
         setTool({ mode: 'place', item: { kind: 'memo' } });
+      } else if (e.key === 'c' || e.key === 'C') {
+        setTool({ mode: 'place', item: { kind: 'cable' } });
       } else if (e.key === 'r' || e.key === 'R') {
         rotateSelected();
       } else if (e.key >= '1' && e.key <= '5') {
@@ -440,6 +444,14 @@ export function App() {
           >
             メモ
           </button>
+          <button
+            type="button"
+            className={tool.mode === 'place' && tool.item.kind === 'cable' ? 'active' : ''}
+            onClick={() => setTool({ mode: 'place', item: { kind: 'cable' } })}
+            title="1 本のケーブルに通す電線を、横切るようにドラッグして楕円で囲む（C）。楕円をクリックすると種類と長さを書ける"
+          >
+            ケーブル
+          </button>
           {WIRE_COLORS.map((c, i) => (
             <button
               key={c}
@@ -474,6 +486,10 @@ export function App() {
           <label className="check small">
             <input type="checkbox" checked={showColorLabels} onChange={(e) => setShowColorLabels(e.target.checked)} />
             色の文字
+          </label>
+          <label className="check small" title="ケーブル分けの楕円（囲んだ電線を 1 本のケーブルに通す）と、その横の種類・長さを図に出す">
+            <input type="checkbox" checked={showBundles} onChange={(e) => setShowBundles(e.target.checked)} />
+            ケーブルの楕円
           </label>
         </div>
         <div className="group">
@@ -567,6 +583,7 @@ export function App() {
               wireLook={wireLook}
               highlights={highlights}
               showColorLabels={showColorLabels}
+              showBundles={showBundles}
               fitSignal={fitSignal}
               svgRef={svgRef}
               onSelect={(s) => {
@@ -604,7 +621,7 @@ export function App() {
               onFocus={focus}
             />
           )}
-          {tab === 'problem' && <ProblemPanel doc={doc} onCommit={commit} onReplace={replace} />}
+          {tab === 'problem' && <ProblemPanel doc={doc} onCommit={commit} onReplace={replace} onFocus={focus} />}
           {tab === 'files' && (
             <FilesPanel
               docs={docs}

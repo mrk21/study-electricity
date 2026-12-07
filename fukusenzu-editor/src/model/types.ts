@@ -172,6 +172,28 @@ export interface Wire {
   style?: WireStyle;
   /** 角を丸く（直線・直角のとき） */
   rounded?: boolean;
+  /**
+   * 施工でこの電線を通すケーブルの名前（「1」「2」…）。同じ名前の電線が 1 本のケーブル（VVF の 2 心なら黒と白の 2 本）。
+   * 単線図のケーブル（Doc.cables）の id ではない。図の楕円と回路チェックに使うだけで、AI には渡さない
+   */
+  bundle?: string;
+}
+
+/**
+ * 複線図のケーブル（電線の bundle の名前ごと）に書き込むもの：楕円の位置と、種類・長さの文字。
+ * 書き込みも動かしもしていないケーブルには、これがない（楕円は自動の位置に描く）
+ */
+export interface BundleNote {
+  /** 電線の bundle と同じ名前 */
+  name: string;
+  /** ケーブルの種類（例：VVF1.6-2C）。楕円の横に書き、回路チェックでこのケーブルの電線の本数・色・太さと比べる */
+  spec?: string;
+  /** 長さなど（例：150mm）。楕円の横に書くだけ */
+  length?: string;
+  /** 楕円を置く所。電線のこの点にいちばん近い所を横切る。省略は自動 */
+  at?: Point;
+  /** 文字を、楕円の端の横からずらす量。ずらすと楕円から線を引く */
+  label?: Point;
 }
 
 /** 単線図に書かれたケーブル。a と b は場所（ボックスの id、器具の id、または "g:グループ名"） */
@@ -230,6 +252,8 @@ export interface Doc {
   regions: Region[];
   /** 図に書き込んだメモ */
   memos: Memo[];
+  /** 複線図のケーブル（楕円）に書き込んだ種類・長さと、楕円の位置 */
+  bundles: BundleNote[];
   /** 施工条件などのメモ（AI に渡す） */
   conditions: string;
   /** 問題の単線図など（画像か PDF） */
@@ -249,6 +273,7 @@ export function emptyDoc(): Doc {
     cables: [],
     regions: [],
     memos: [],
+    bundles: [],
     conditions: '',
     reference: [],
     links: [],

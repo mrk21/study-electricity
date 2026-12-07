@@ -5,6 +5,7 @@ import { POLE_ORDER, isSubstitute } from '../model/substitute.ts';
 import { MEMO_SIZE, isJointEp, lookPatch, newId } from '../model/types.ts';
 import { BLOCK_LEFT_SUFFIX, blockLeftId, blockTerminalNames, deviceSize, terminalDefs, terminalPos } from '../model/devices.ts';
 import { recommendSleeve } from '../model/sleeve.ts';
+import { ungroupBundle } from '../model/bundle.ts';
 import type { Selection } from './editorTypes.ts';
 
 export const GRID = 10;
@@ -202,6 +203,9 @@ export function deleteSelection(doc: Doc, sel: Selection): Doc {
       return { ...doc, regions: doc.regions.filter((r) => r.id !== sel.id) };
     case 'memo':
       return { ...doc, memos: doc.memos.filter((m) => m.id !== sel.id) };
+    case 'bundle':
+      // ケーブルの楕円を消す＝ケーブル分けを解く（電線は残す）
+      return ungroupBundle(doc, sel.id);
   }
 }
 
@@ -280,6 +284,12 @@ export function contentBounds(doc: Doc): { x: number; y: number; w: number; h: n
     addP(r.x + r.w, r.y + r.h);
   }
   for (const w of doc.wires) for (const p of w.points) addP(p.x, p.y, 10);
+  // 動かした楕円と、離して書いた文字（だいたいの範囲）
+  for (const n of doc.bundles) {
+    if (!n.at) continue;
+    addP(n.at.x, n.at.y, 40);
+    if (n.label) addP(n.at.x + n.label.x, n.at.y + n.label.y, 80);
+  }
   for (const m of doc.memos) {
     const b = memoBounds(m);
     addP(b.x, b.y, 4);

@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import type { Cable, Doc } from '../model/types.ts';
 import { newId } from '../model/types.ts';
 import { placeName } from '../model/check.ts';
+import { COMMON_CABLE_SPECS, autoBundle, bundleInfos, bundleSummary, clearBundles } from '../model/bundle.ts';
+import { wireShape } from '../editor/wireGeom.ts';
+import { wireGap } from '../editor/bundleGeom.ts';
 import { readFileAsRef } from '../api.ts';
 import { LinkView, RefView, UrlInput } from './refs.tsx';
 
@@ -9,10 +12,14 @@ interface Props {
   doc: Doc;
   onCommit(doc: Doc): void;
   onReplace(doc: Doc): void;
+  /** 図の上で強調する（電線の id など） */
+  onFocus(targets: string[]): void;
 }
 
-export function ProblemPanel({ doc, onCommit, onReplace }: Props) {
+export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
   const [adding, setAdding] = useState(false);
+  const [bundleNote, setBundleNote] = useState<string[]>([]);
+  const bundles = useMemo(() => bundleInfos(doc), [doc]);
   const places = useMemo(() => {
     const list: string[] = [];
     for (const b of doc.boxes) list.push(b.id);
@@ -107,7 +114,7 @@ export function ProblemPanel({ doc, onCommit, onReplace }: Props) {
         </tbody>
       </table>
       <datalist id="cable-specs">
-        {['VVF1.6-2C', 'VVF1.6-3C', 'VVF2.0-2C', 'VVF2.0-3C', 'EM-EEF2.0-2C', 'EM-EEF1.6-2C', 'VVR1.6-2C', 'VVR2.0-2C', 'IV1.6×3(E19)', 'IV1.6×3(PF16)', 'IV1.6', 'E1.6'].map((s) => (
+        {COMMON_CABLE_SPECS.map((s) => (
           <option key={s} value={s} />
         ))}
       </datalist>
@@ -118,6 +125,62 @@ export function ProblemPanel({ doc, onCommit, onReplace }: Props) {
       >
         ケーブルを追加
       </button>
+
+      <h4>複線図のケーブル分け</h4>
+      <p className="muted small">
+        施工のときに、どの電線を 1 本のケーブルに通すか。同じケーブルの電線を、図で楕円で囲みます。楕円を選ぶと、種類（VVF1.6-2C など）と長さを書けます。回路チェックで、1
+        本ごとの心線の本数と色（2 心は黒・白、3 心は黒・白・赤）を調べます。1 本ずつは、ツールバーの「ケーブル」（C）で電線を横切るようにドラッグするか、電線を選んでプロパティの「ケーブル」で分けます。
+      </p>
+      <div className="row wrap">
+        <button
+          type="button"
+          onClick={() => {
+            // 図で並んで走っている電線どうしを、同じケーブルにする
+            const r = autoBundle(doc, (a, b) => {
+              const sa = wireShape(doc, a);
+              const sb = wireShape(doc, b);
+              return sa && sb ? wireGap(sa.line, sb.line) : 0;
+            });
+            if (r.made > 0) onCommit(r.doc);
+            setBundleNote([r.made > 0 ? `${r.made} 本のケーブルに分けました。` : '新しく分けた電線はありません。', ...r.skipped]);
+          }}
+        >
+          自動で分ける
+        </button>
+        <button
+          type="button"
+          disabled={bundles.length === 0}
+          onClick={() => {
+            onCommit(clearBundles(doc));
+            setBundleNote([]);
+          }}
+        >
+          全部消す
+        </button>
+      </div>
+      <p className="muted small">
+        「自動で分ける」は、まだ分けていない電線を、上の表の区間ごとに分けます。同じ区間にケーブルが 2 本以上あるとき（スイッチボックスへの VVF1.6-2C×2
+        など）は、色の合う組のうち、図で並んで走っている電線どうしを組にします。どの組も 1 つの例なので、施工しやすい組に直してください。同じケーブルの電線を並べて描くと、楕円がきれいに付きます。
+      </p>
+      {bundleNote.length > 0 && (
+        <ul className="small">
+          {bundleNote.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      )}
+      {bundles.length > 0 && (
+        <ul className="bundle-list small">
+          {bundles.map((b) => (
+            <li key={b.name}>
+              <button type="button" className="link-btn" title="図で強調する" onClick={() => onFocus(b.wires.map((w) => w.id))}>
+                {b.name}
+              </button>
+              ：{bundleSummary(doc, b)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

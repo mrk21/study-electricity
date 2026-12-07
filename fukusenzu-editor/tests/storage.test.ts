@@ -87,3 +87,28 @@ test('メモのない前の版の JSON はメモなしで読み、形のおか�
   const d = normalizeDoc({ ...emptyDoc(), memos: [memo, null, { id: 'm2', x: 'a', y: 0, text: 'x' }, { id: 'm3', x: 0, y: 0 }] });
   assert.deepEqual(d?.memos, [memo]);
 });
+
+test('読み込むとき、ケーブル分けの名前は空でない文字だけ残す', () => {
+  const base = sampleNo1();
+  const wires = base.wires.map((w, i) => ({ ...w, bundle: i === 0 ? ' 1 ' : i === 1 ? '' : i === 2 ? 3 : undefined })) as unknown as typeof base.wires;
+  const d = normalizeDoc({ ...base, wires });
+  assert.equal(d?.wires[0].bundle, '1');
+  assert.equal('bundle' in (d?.wires[1] ?? {}), false);
+  assert.equal('bundle' in (d?.wires[2] ?? {}), false);
+});
+
+test('読み込むとき、ケーブルの楕円の書き込みは電線のあるケーブルの分と、形の正しいものだけ残す', () => {
+  const base = sampleNo1();
+  const wires = base.wires.map((w) => (w.id === 'w1' || w.id === 'w2' ? { ...w, bundle: '1' } : w));
+  const bundles = [
+    { name: '1', spec: 'EM-EEF2.0-2C', length: '150mm', at: { x: 10, y: 'a' }, label: { x: 3, y: 4 } },
+    { name: '1', spec: '重複' },
+    { name: '9', spec: 'VVF1.6-2C' },
+    { name: 2 },
+    null,
+  ];
+  const d = normalizeDoc({ ...base, wires, bundles });
+  assert.deepEqual(d?.bundles, [{ name: '1', spec: 'EM-EEF2.0-2C', length: '150mm', label: { x: 3, y: 4 } }]);
+  const { bundles: _drop, ...old } = base;
+  assert.deepEqual(normalizeDoc(old)?.bundles, []);
+});

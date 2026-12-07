@@ -235,6 +235,12 @@ textarea {
 .canvas-hud > * {
   pointer-events: auto;
 }
+/* 長い案内が出ても、ボタンと倍率は折り返さない */
+.canvas-hud > button,
+.canvas-hud > span:not(.hint) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .canvas-hud .hint {
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid var(--border);
@@ -674,5 +680,22 @@ a.button-link:hover {
   color: var(--accent);
   cursor: pointer;
   font: inherit;
+  text-decoration: underline;
+}
+
+/* 複線図のケーブル分けの一覧（「問題」タブ） */
+.bundle-list {
+  margin: 4px 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+button.link-btn {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: bold;
   text-decoration: underline;
 }

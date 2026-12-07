@@ -1,7 +1,7 @@
 // 複線図を、ブラウザ（localStorage）にファイルごとに保存する。
 // ファイルは id で区別し、URL の ?doc=<id> でタブ（ウィンドウ）ごとに別のファイルを開く。
 
-import type { Doc } from './model/types.ts';
+import type { BundleNote, Doc } from './model/types.ts';
 import { WIRE_STYLES, emptyDoc, lookPatch } from './model/types.ts';
 import { DEVICE_DEFS, migrateDevice } from './model/devices.ts';
 import { migrateSubBlocks } from './model/substitute.ts';
@@ -32,7 +32,12 @@ export function normalizeDoc(raw: unknown): Doc | null {
   const wires = split.wires
     .filter((w) => [w.a, w.b].every((ep) => !ep || 'joint' in ep || known.has(ep.device)))
     // 知らない線の形は外す（直線になる）
-    .map(({ style, rounded, ...w }) => ({ ...w, ...lookPatch({ style: (WIRE_STYLES as readonly unknown[]).includes(style) ? style : undefined, rounded: rounded === true }) }));
+    .map(({ style, rounded, bundle, ...w }) => ({
+      ...w,
+      ...lookPatch({ style: (WIRE_STYLES as readonly unknown[]).includes(style) ? style : undefined, rounded: rounded === true }),
+      // ケーブル分けの名前は、空でない文字だけ残す
+      ...(typeof bundle === 'string' && bundle.trim() ? { bundle: bundle.trim() } : {}),
+    }));
   return {
     ...base,
     ...d,
@@ -50,10 +55,30 @@ export function normalizeDoc(raw: unknown): Doc | null {
     memos: (Array.isArray(d.memos) ? d.memos : []).filter(
       (m) => m && typeof m.id === 'string' && typeof m.text === 'string' && Number.isFinite(m.x) && Number.isFinite(m.y),
     ),
+    // ケーブルの楕円の書き込みは前の版の JSON にはない。電線のないケーブルの分と、形のおかしいものは外す
+    bundles: normalizeNotes(d.bundles, new Set(wires.map((w) => w.bundle).filter(Boolean) as string[])),
     reference: d.reference ?? [],
     links: Array.isArray(d.links) ? d.links.filter((s): s is string => typeof s === 'string') : [],
     conditions: d.conditions ?? '',
   } as Doc;
+}
+
+const finitePoint = (p: unknown): p is { x: number; y: number } =>
+  !!p && typeof p === 'object' && Number.isFinite((p as { x: unknown }).x) && Number.isFinite((p as { y: unknown }).y);
+
+function normalizeNotes(raw: unknown, used: Set<string>): BundleNote[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BundleNote[] = [];
+  for (const n of raw) {
+    if (!n || typeof n.name !== 'string' || !used.has(n.name) || out.some((x) => x.name === n.name)) continue;
+    const note: BundleNote = { name: n.name };
+    if (typeof n.spec === 'string' && n.spec.trim()) note.spec = n.spec;
+    if (typeof n.length === 'string' && n.length.trim()) note.length = n.length;
+    if (finitePoint(n.at)) note.at = { x: n.at.x, y: n.at.y };
+    if (finitePoint(n.label)) note.label = { x: n.label.x, y: n.label.y };
+    if (Object.keys(note).length > 1) out.push(note);
+  }
+  return out;
 }
 
 export function newDocId(): string {

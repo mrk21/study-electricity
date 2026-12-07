@@ -55,6 +55,7 @@ export function Palette({ tool, onPick }: Props) {
   // 回路には関わらない、見た目だけの書き込み
   const noteItems: { item: PlaceItem; name: string; title: string }[] = [
     { item: { kind: 'memo' }, name: 'メモ（文字）', title: '電線の長さなど、好きな文字を図に書く（T）。置いた所でそのまま書ける。回路チェックと AI には渡さない' },
+    { item: { kind: 'cable' }, name: 'ケーブル（楕円）', title: '1 本のケーブルに通す電線を、横切るようにドラッグして楕円で囲む（C）。楕円をクリックすると種類と長さを書ける' },
     { item: { kind: 'region' }, name: '施工省略の枠', title: '施工省略の部分を囲む破線の枠' },
   ];
   return (

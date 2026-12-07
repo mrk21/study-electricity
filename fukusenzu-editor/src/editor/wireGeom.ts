@@ -245,7 +245,12 @@ export function polyLength(pts: Point[]): number {
 
 /** 線に沿って半分の長さのところ */
 export function alongMid(pts: Point[]): Point {
-  let rest = polyLength(pts) / 2;
+  return alongAt(pts, 0.5);
+}
+
+/** 線に沿って、全体の長さの t 倍（0〜1）のところ */
+export function alongAt(pts: Point[], t: number): Point {
+  let rest = polyLength(pts) * t;
   for (let i = 1; i < pts.length; i++) {
     const l = dist(pts[i - 1], pts[i]);
     if (l >= rest && l > 0) return add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), rest / l));

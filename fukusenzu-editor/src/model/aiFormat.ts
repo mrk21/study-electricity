@@ -340,7 +340,7 @@ export function arrangeJoints(box: Box, joints: Joint[]): void {
 /** AI の出力をエディタのデータにする。おかしなところは warnings に入れて読み飛ばす */
 export function fromAiDoc(ai: AiDoc, base?: Partial<Doc>): { doc: Doc; warnings: string[] } {
   const warnings: string[] = [];
-  const doc: Doc = { ...emptyDoc(), ...base, devices: [], boxes: [], joints: [], wires: [], cables: [], regions: [] };
+  const doc: Doc = { ...emptyDoc(), ...base, devices: [], boxes: [], joints: [], wires: [], cables: [], regions: [], bundles: [] };
   if (ai.title) doc.title = ai.title;
   const kinds = new Set<string>(DEVICE_KINDS);
   const deviceIds = new Set<string>();

@@ -138,6 +138,79 @@ export function placeName(doc: Doc, place: string): string {
   return place;
 }
 
+/** 電線が通る区間（両端の場所を並べた名前）。渡り線やボックスの中の電線のように、両端が同じ場所なら undefined */
+export function sectionOf(doc: Doc, w: Wire): string | undefined {
+  const pa = placeOf(doc, w.a);
+  const pb = placeOf(doc, w.b);
+  return pa === pb ? undefined : [pa, pb].sort().join('|');
+}
+
+export function sectionName(doc: Doc, key: string): string {
+  return key
+    .split('|')
+    .map((p) => placeName(doc, p))
+    .join('–');
+}
+
+export interface SectionCable {
+  spec: string;
+  cores: number;
+  colors: WireColor[];
+  size?: WireSize;
+}
+
+/** 区間に通す単線図のケーブルを、1 本ずつに並べたもの（本数 2 なら 2 つ） */
+export function sectionCables(doc: Doc, key: string): SectionCable[] {
+  const out: SectionCable[] = [];
+  for (const c of doc.cables) {
+    const k = [normalizePlace(doc, c.a), normalizePlace(doc, c.b)].sort().join('|');
+    if (k !== key) continue;
+    const spec = parseCableSpec(c.spec);
+    for (let i = 0; i < Math.max(1, c.count || 1); i++) out.push({ spec: c.spec, ...spec });
+  }
+  return out;
+}
+
+/** 複線図のケーブル分け（電線の bundle）を、名前ごとにまとめる。名前は数の順 */
+export function bundlesOf(wires: Wire[]): Map<string, Wire[]> {
+  const map = new Map<string, Wire[]>();
+  for (const w of wires) {
+    if (!w.bundle) continue;
+    const list = map.get(w.bundle) ?? [];
+    list.push(w);
+    map.set(w.bundle, list);
+  }
+  return new Map([...map.entries()].sort(([a], [b]) => a.localeCompare(b, 'ja', { numeric: true })));
+}
+
+/** 種類の書き方をそろえる（空白、全角・半角、大文字・小文字の違いを無視） */
+export function normSpec(spec: string): string {
+  return spec.normalize('NFKC').replace(/\s/g, '').toUpperCase().replace(/[X*]/g, '×');
+}
+
+/**
+ * ケーブル分けの 1 本の種類。書き込んだ種類（spec）があればそれ、なければ区間の単線図のケーブルのうち、
+ * 心線数が電線の数（count）に合うもの
+ */
+export function bundleCableOf(doc: Doc, key: string | undefined, count: number, spec?: string): SectionCable | undefined {
+  const s = spec?.trim();
+  if (s) return { spec: s, ...parseCableSpec(s) };
+  return key ? sectionCables(doc, key).find((c) => c.cores === count) : undefined;
+}
+
+/** 心線の色の数え方：期待の色にない電線と、足りない色。色問わずの電線は数えない */
+export function colorDiff(expected: WireColor[], wires: Wire[]): { extra: Wire[]; missing: WireColor[] } {
+  const missing = [...expected];
+  const extra: Wire[] = [];
+  for (const w of wires) {
+    if (w.color === 'any') continue;
+    const i = missing.indexOf(w.color);
+    if (i >= 0) missing.splice(i, 1);
+    else extra.push(w);
+  }
+  return { extra, missing };
+}
+
 export function parseCableSpec(spec: string): { cores: number; size?: WireSize; colors: WireColor[] } {
   const s = spec.replace(/\s/g, '').toUpperCase().replace(/[X＊*]/g, '×');
   const sizeMatch = s.match(/(1\.6|2\.0|2\.6)/);
@@ -237,6 +310,7 @@ function checkExpanded(doc: Doc): CheckReport {
   checkJoints(ctx);
   checkTerminalsConnected(ctx);
   checkCables(ctx, validWires);
+  checkBundles(ctx, validWires);
   const sim = simulate(ctx, validWires);
 
   const order: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
@@ -421,10 +495,8 @@ function checkCables(ctx: Ctx, wires: Wire[]): void {
   if (doc.cables.length === 0) return;
   const actual = new Map<string, Wire[]>();
   for (const w of wires) {
-    const pa = placeOf(doc, w.a);
-    const pb = placeOf(doc, w.b);
-    if (pa === pb) continue; // 渡り線、同じボックスの中
-    const key = [pa, pb].sort().join('|');
+    const key = sectionOf(doc, w);
+    if (!key) continue; // 渡り線、同じボックスの中
     const list = actual.get(key) ?? [];
     list.push(w);
     actual.set(key, list);
@@ -475,6 +547,82 @@ function checkCables(ctx: Ctx, wires: Wire[]): void {
     if (expected.has(key)) continue;
     const [pa, pb] = key.split('|');
     add(ctx, 'warning', 'cable-missing', `${placeName(doc, pa)}–${placeName(doc, pb)}の間は単線図にケーブルがありません（${ws.length} 本）。`, ws.map((w) => w.id));
+  }
+}
+
+/**
+ * 複線図のケーブル分け（どの電線を 1 本のケーブルに通すか）を調べる。1 本も分けていなければ何も言わない。
+ * 区間ごとの本数と色は checkCables が調べる。ここでは 1 本ずつのケーブルの中身を見る
+ * （VVF1.6-2C が 2 本の区間で、黒黒と白白に分けていないか、など）。楕円に種類を書いてあれば、その種類と比べる。
+ */
+function checkBundles(ctx: Ctx, wires: Wire[]): void {
+  const doc = ctx.doc;
+  const bundles = bundlesOf(wires);
+  if (bundles.size === 0) return;
+  const perSection = new Map<string, string[]>();
+  for (const [name, ws] of bundles) {
+    const label = `ケーブル ${name}`;
+    const local = ws.filter((w) => !sectionOf(doc, w));
+    if (local.length > 0) {
+      add(ctx, 'error', 'bundle-local', `${label}に、渡り線かボックスの中の電線が入っています。ケーブルに入れるのは、2 か所の間を通る電線だけです。`, local.map((w) => w.id));
+    }
+    const through = ws.filter((w) => sectionOf(doc, w));
+    const ids = through.map((w) => w.id);
+    const keys = [...new Set(through.map((w) => sectionOf(doc, w) as string))];
+    if (keys.length > 1) {
+      add(ctx, 'error', 'bundle-section', `${label}の電線が、${keys.map((k) => sectionName(doc, k)).join('、')} に分かれています。1 本のケーブルは 2 か所の間だけを通ります。`, ids);
+      continue;
+    }
+    if (keys.length === 0) continue;
+    const key = keys[0];
+    perSection.set(key, [...(perSection.get(key) ?? []), name]);
+    const where = sectionName(doc, key);
+    const cables = sectionCables(doc, key);
+    const specs = [...new Set(cables.map((c) => `${c.spec}（${c.cores} 心）`))].join('、');
+    const written = doc.bundles.find((n) => n.name === name)?.spec?.trim();
+    let cable: SectionCable | undefined;
+    if (written) {
+      cable = bundleCableOf(doc, key, through.length, written);
+      if (cables.length > 0 && !cables.some((c) => normSpec(c.spec) === normSpec(written))) {
+        add(ctx, 'warning', 'bundle-spec', `${label}（${where}）に書いた種類 ${written} は、単線図のこの区間のケーブル（${specs}）にありません。`, ids);
+      }
+      if (cable && cable.cores !== through.length) {
+        add(ctx, 'error', 'bundle-count', `${label}（${where}）は ${through.length} 本ですが、書いた種類 ${written} は ${cable.cores} 心です。`, ids);
+        continue;
+      }
+    } else {
+      if (cables.length === 0) continue; // 単線図にない区間は cable-missing で知らせる
+      cable = bundleCableOf(doc, key, through.length);
+      if (!cable) {
+        add(ctx, 'error', 'bundle-count', `${label}（${where}）は ${through.length} 本ですが、この区間のケーブルは ${specs} です。`, ids);
+        continue;
+      }
+    }
+    if (!cable) continue;
+    if (cable.colors.length > 0) {
+      const { extra, missing } = colorDiff(cable.colors, through);
+      if (extra.length > 0) {
+        const want = cable.colors.map((c) => COLOR_NAMES[c]).join('・');
+        const have = through.map((w) => COLOR_NAMES[w.color]).join('・');
+        const lack = missing.length > 0 ? `（${missing.map((c) => COLOR_NAMES[c]).join('・')}がありません）` : '';
+        add(ctx, 'error', 'bundle-color', `${label}（${where}、${cable.spec}）の心線は ${want} ですが、${have} になっています${lack}。`, extra.map((w) => w.id));
+      }
+    }
+    // 太さは、書いた種類だけ比べる（単線図の種類の太さは checkCables が区間ごとに比べる）
+    if (written && cable.size) {
+      const bad = through.filter((w) => w.size !== cable.size);
+      if (bad.length > 0) add(ctx, 'error', 'bundle-size', `${label}（${written}）の電線は ${cable.size}mm です。`, bad.map((w) => w.id));
+    }
+  }
+  for (const [key, names] of perSection) {
+    const n = sectionCables(doc, key).length;
+    if (n > 0 && names.length > n) {
+      add(ctx, 'error', 'bundle-too-many', `${sectionName(doc, key)}のケーブルは、単線図では ${n} 本ですが、${names.length} 本（${names.join('、')}）に分けています。`, wires.filter((w) => w.bundle && names.includes(w.bundle)).map((w) => w.id));
+    }
+  }
+  const rest = wires.filter((w) => !w.bundle && sectionOf(doc, w));
+  if (rest.length > 0) {
+    add(ctx, 'info', 'bundle-missing', `ケーブル分けをしていない電線が ${rest.length} 本あります（ツールバーの「ケーブル」で電線を横切るようにドラッグするか、「問題」タブの「自動で分ける」で分けます）。`, rest.map((w) => w.id));
   }
 }
 

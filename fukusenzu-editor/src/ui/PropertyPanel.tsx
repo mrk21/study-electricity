@@ -5,7 +5,8 @@ import { COLOR_NAMES, LIGHT_FIXTURES, MEMO_SIZE, MEMO_SIZES, WIRE_COLORS, WIRE_S
 import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, hasPoles, lightFixture, terminalDefs } from '../model/devices.ts';
 import { describeSizes } from '../model/sleeve.ts';
 import { applyBoxRule, expectedMethod, METHOD_NAME, otherMethod, ruleText } from '../model/joinRule.ts';
-import { endpointName } from '../model/check.ts';
+import { bundleCableOf, endpointName, sectionName, sectionOf, wireName } from '../model/check.ts';
+import { COMMON_CABLE_SPECS, bundleChoices, bundleInfos, bundleSummary, nextBundleName, setBundleNote, setWireBundle } from '../model/bundle.ts';
 import type { Selection } from '../editor/editorTypes.ts';
 
 const BOX_NAMES: Record<BoxKind, string> = { joint: 'ジョイントボックス', outlet: 'アウトレットボックス', pull: 'プルボックス' };
@@ -45,6 +46,7 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
           <li>電線の色：1 黒、2 白、3 赤、4 緑、5 色問わず</li>
           <li>R：器具を回転、Delete：削除、Ctrl+Z / Ctrl+Y：元に戻す / やり直す</li>
           <li>「メモ」（T）：クリックした所に文字を書く（電線の長さなど）。メモのダブルクリックか、選んで Enter で書き直す</li>
+          <li>「ケーブル」（C）：1 本のケーブルに通す電線を横切るようにドラッグすると、楕円で囲む。楕円をクリックすると種類と長さを書ける。全部まとめては「問題」タブの「自動で分ける」</li>
           <li>折れ点：電線を選ぶと線分の真ん中に ＋ が出る。＋ をドラッグで追加、□ をドラッグで移動、□ のダブルクリックか右クリックで削除（電線のダブルクリックでも追加）</li>
           <li>縦ホイールで拡大縮小、横ホイールで横スクロール、空いたところをドラッグでスクロール</li>
         </ul>
@@ -80,7 +82,8 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
             <input value={d.label} onChange={(e) => set({ label: e.target.value })} placeholder="例：イ" />
           </label>
         )}
-        {(def.category === 'スイッチ' || def.category === 'コンセント' || d.kind === 'remoteSwitch') && (
+        {/* パイロットランプ（埋込連用）も、スイッチと同じ取付枠に付けることが多い（R8 上期 No.2 の スイッチイ＋確認表示灯） */}
+        {(def.category === 'スイッチ' || def.category === 'コンセント' || d.kind === 'remoteSwitch' || d.kind === 'pilot' || d.group) && (
           <label>
             スイッチボックス（同じ取付枠なら同じ名前）
             <input list="groups" value={d.group ?? ''} onChange={(e) => set({ group: e.target.value || undefined })} placeholder="例：S1" />
@@ -391,6 +394,14 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
     const set = (patch: Partial<typeof w>) => onCommit(updateItem(doc, 'wires', w.id, patch));
     // 直線・角丸なしは書かない（省略が既定）ので、前の値を消してから書く
     const setLook = (look: { style?: WireStyle; rounded?: boolean }) => set({ style: undefined, rounded: undefined, ...lookPatch(look) });
+    // ケーブル分け：同じ区間のケーブルだけを選べる。渡り線とボックスの中の電線は入れない
+    const local = !sectionOf(doc, w);
+    const infos = new Map(bundleInfos(doc).map((b) => [b.name, b]));
+    const choices = bundleChoices(doc, w);
+    const fresh = nextBundleName(doc);
+    const mine = w.bundle ? infos.get(w.bundle) : undefined;
+    const mates = mine ? mine.wires.filter((x) => x.id !== w.id) : [];
+    const colorsOf = (name: string) => (infos.get(name)?.wires ?? []).map((x) => COLOR_NAMES[x.color]).join('・');
     return (
       <div className="panel-body">
         <h4>電線</h4>
@@ -417,6 +428,26 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
             ))}
           </select>
         </label>
+        <label>
+          ケーブル
+          <select value={w.bundle ?? ''} disabled={local && !w.bundle} onChange={(e) => onCommit(setWireBundle(doc, w.id, e.target.value || undefined))}>
+            <option value="">分けない</option>
+            {w.bundle && !choices.includes(w.bundle) && <option value={w.bundle}>{w.bundle}（別の区間）</option>}
+            {choices.map((n) => (
+              <option key={n} value={n}>
+                {n}（{colorsOf(n)}）
+              </option>
+            ))}
+            {!local && <option value={fresh}>新しいケーブル（{fresh}）</option>}
+          </select>
+        </label>
+        <p className="small muted">
+          {local
+            ? '渡り線やボックスの中の電線は、ケーブルに入れません。'
+            : mine
+              ? `ケーブル ${mine.name}：${bundleSummary(doc, mine)}。${mates.length > 0 ? `一緒に通す電線：${mates.map((x) => wireName(doc, x)).join('、')}` : 'ほかの電線はまだ入っていません。'}`
+              : '施工で、どの電線を 1 本のケーブルに通すか。同じケーブルの電線を図の楕円で囲みます（「問題」タブの「自動で分ける」でまとめて分けられます）。'}
+        </p>
         <div className="row wrap">
           <label>
             線の形
@@ -462,6 +493,54 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
         </button>
         <button type="button" className="danger" onClick={onDelete}>
           削除
+        </button>
+      </div>
+    );
+  }
+
+  if (selection.type === 'bundle') {
+    const info = bundleInfos(doc).find((b) => b.name === selection.id);
+    if (!info) return null;
+    const note = info.note ?? { name: info.name };
+    // 単線図の表から決まる種類（書き込みの候補）
+    const fromTable = bundleCableOf(doc, info.section, info.wires.length)?.spec;
+    const set = (patch: Parameters<typeof setBundleNote>[2]) => onCommit(setBundleNote(doc, info.name, patch));
+    return (
+      <div className="panel-body">
+        <h4>ケーブル {info.name}（楕円）</h4>
+        <p className="small">{info.section ? sectionName(doc, info.section) : '区間が 1 つに決まりません'}</p>
+        <ul className="small bundle-list">
+          {info.wires.map((x) => (
+            <li key={x.id}>{wireName(doc, x)}</li>
+          ))}
+        </ul>
+        <label>
+          種類
+          <input list="bundle-specs" value={note.spec ?? ''} placeholder={fromTable ? `単線図：${fromTable}` : '例：VVF1.6-2C'} onChange={(e) => set({ spec: e.target.value })} />
+        </label>
+        <datalist id="bundle-specs">
+          {[...new Set([...(fromTable ? [fromTable] : []), ...COMMON_CABLE_SPECS])].map((x) => (
+            <option key={x} value={x} />
+          ))}
+        </datalist>
+        {fromTable && !note.spec && (
+          <button type="button" onClick={() => set({ spec: fromTable })}>
+            単線図の種類（{fromTable}）を書く
+          </button>
+        )}
+        <label>
+          長さ
+          <input value={note.length ?? ''} placeholder="例：150mm" onChange={(e) => set({ length: e.target.value })} />
+        </label>
+        <p className="small muted">
+          種類と長さは楕円の横に書きます（空なら書きません）。種類を書くと、回路チェックでこのケーブルの電線の本数・色・太さと比べます。長さは書くだけです。
+        </p>
+        <p className="small muted">楕円をドラッグすると電線に沿って動きます。文字をドラッグすると離して書き、楕円から線を引きます。</p>
+        <button type="button" disabled={!note.at && !note.label} onClick={() => set({ at: undefined, label: undefined })}>
+          楕円と文字を自動の位置に戻す
+        </button>
+        <button type="button" className="danger" onClick={onDelete}>
+          ケーブル分けを解く（電線は残す）
         </button>
       </div>
     );
