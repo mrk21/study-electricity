@@ -268,7 +268,8 @@ export function App() {
   useEffect(() => {
     if (!selection) return;
     const bundles = [...new Set(doc.wires.map((w) => w.bundle).filter(Boolean))].map((id) => ({ id }));
-    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions, memo: doc.memos, bundle: bundles };
+    const conduits = [...new Set(doc.wires.map((w) => w.conduit).filter(Boolean))].map((id) => ({ id }));
+    const lists = { device: doc.devices, box: doc.boxes, joint: doc.joints, wire: doc.wires, region: doc.regions, memo: doc.memos, bundle: bundles, conduit: conduits };
     if (!lists[selection.type].some((x) => x.id === selection.id)) setSelection(null);
   }, [doc, selection]);
 
@@ -307,6 +308,8 @@ export function App() {
         setTool({ mode: 'place', item: { kind: 'memo' } });
       } else if (e.key === 'c' || e.key === 'C') {
         setTool({ mode: 'place', item: { kind: 'cable' } });
+      } else if (e.key === 'p' || e.key === 'P') {
+        setTool({ mode: 'place', item: { kind: 'conduit' } });
       } else if (e.key === 'r' || e.key === 'R') {
         rotateSelected();
       } else if (e.key >= '1' && e.key <= '5') {
@@ -453,6 +456,14 @@ export function App() {
           >
             ケーブル
           </button>
+          <button
+            type="button"
+            className={tool.mode === 'place' && tool.item.kind === 'conduit' ? 'active' : ''}
+            onClick={() => setTool({ mode: 'place', item: { kind: 'conduit' } })}
+            title="1 本の管（金属管、PF 管など）に通す電線を、横切るようにドラッグして円柱で囲む（P）。ケーブルの心線は丸ごと入れる。円柱をクリックすると種類（E19 など）と長さを書ける"
+          >
+            管
+          </button>
           {WIRE_COLORS.map((c, i) => (
             <button
               key={c}
@@ -488,9 +499,9 @@ export function App() {
             <input type="checkbox" checked={showColorLabels} onChange={(e) => setShowColorLabels(e.target.checked)} />
             色の文字
           </label>
-          <label className="check small" title="ケーブル分けの楕円（囲んだ電線を 1 本のケーブルに通す）と、その横の種類・長さを図に出す">
+          <label className="check small" title="ケーブルの楕円（囲んだ電線を 1 本のケーブルに通す）と管の円柱（囲んだ電線を 1 本の管に通す）と、その横の種類・長さ、線の横の種類・長さを図に出す">
             <input type="checkbox" checked={showBundles} onChange={(e) => setShowBundles(e.target.checked)} />
-            ケーブルの楕円
+            ケーブル・管・線
           </label>
         </div>
         <div className="group">

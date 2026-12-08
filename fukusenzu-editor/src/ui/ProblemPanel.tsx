@@ -3,6 +3,7 @@ import type { Cable, Doc } from '../model/types.ts';
 import { newId } from '../model/types.ts';
 import { placeName } from '../model/check.ts';
 import { COMMON_CABLE_SPECS, autoBundle, bundleInfos, bundleSummary, clearBundles } from '../model/bundle.ts';
+import { conduitInfos, conduitSummary } from '../model/conduit.ts';
 import { wireShape } from '../editor/wireGeom.ts';
 import { wireGap } from '../editor/bundleGeom.ts';
 import { readFileAsRef } from '../api.ts';
@@ -20,6 +21,7 @@ export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
   const [adding, setAdding] = useState(false);
   const [bundleNote, setBundleNote] = useState<string[]>([]);
   const bundles = useMemo(() => bundleInfos(doc), [doc]);
+  const conduits = useMemo(() => conduitInfos(doc), [doc]);
   const places = useMemo(() => {
     const list: string[] = [];
     for (const b of doc.boxes) list.push(b.id);
@@ -126,10 +128,14 @@ export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
         ケーブルを追加
       </button>
 
-      <h4>複線図のケーブル分け</h4>
+      <h4>複線図のケーブル分けと管</h4>
       <p className="muted small">
         施工のときに、どの電線を 1 本のケーブルに通すか。同じケーブルの電線を、図で楕円で囲みます。楕円を選ぶと、種類（VVF1.6-2C など）と長さを書けます。回路チェックで、1
         本ごとの心線の本数と色（2 心は黒・白、3 心は黒・白・赤）を調べます。1 本ずつは、ツールバーの「ケーブル」（C）で電線を横切るようにドラッグするか、電線を選んでプロパティの「ケーブル」で分けます。
+      </p>
+      <p className="muted small">
+        管（金属管、PF 管など）に通す電線は、ツールバーの「管」（P）で横切るようにドラッグして、円柱で囲みます。円柱を選ぶと、種類（E19、PF16 など）と長さを書けます。
+        ケーブルに入れずに管に入れた電線は 1 本ずつの絶縁電線（IV など）で、「自動で分ける」でもケーブルにしません。ケーブルの心線は、ケーブルごと管に入ります。
       </p>
       <div className="row wrap">
         <button
@@ -177,6 +183,18 @@ export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
                 {b.name}
               </button>
               ：{bundleSummary(doc, b)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {conduits.length > 0 && (
+        <ul className="bundle-list small">
+          {conduits.map((c) => (
+            <li key={c.name}>
+              <button type="button" className="link-btn" title="図で強調する" onClick={() => onFocus(c.wires.map((w) => w.id))}>
+                管 {c.name}
+              </button>
+              ：{conduitSummary(doc, c)}
             </li>
           ))}
         </ul>

@@ -112,3 +112,34 @@ test('読み込むとき、ケーブルの楕円の書き込みは電線のあ�
   const { bundles: _drop, ...old } = base;
   assert.deepEqual(normalizeDoc(old)?.bundles, []);
 });
+
+test('読み込むとき、管の名前は空でない文字だけ、電線の種類は知っているもの（IV）だけ残す。円柱の書き込みは電線のある管の分だけ', () => {
+  const base = sampleNo1();
+  const wires = base.wires.map((w, i) =>
+    i === 0 ? { ...w, conduit: ' 1 ', kind: 'IV' } : i === 1 ? { ...w, conduit: '', kind: 'OW' } : i === 2 ? { ...w, conduit: 2, kind: 3 } : w,
+  ) as unknown as typeof base.wires;
+  const conduits = [{ name: '1', spec: 'E19', at: { x: 1, y: 2 } }, { name: '9', spec: 'PF16' }, { name: '1', spec: '重複' }];
+  const d = normalizeDoc({ ...base, wires, conduits });
+  assert.equal(d?.wires[0].conduit, '1');
+  assert.equal(d?.wires[0].kind, 'IV');
+  assert.equal('conduit' in (d?.wires[1] ?? {}), false);
+  assert.equal('kind' in (d?.wires[1] ?? {}), false);
+  assert.equal('conduit' in (d?.wires[2] ?? {}), false);
+  assert.equal('kind' in (d?.wires[2] ?? {}), false);
+  assert.deepEqual(d?.conduits, [{ name: '1', spec: 'E19', at: { x: 1, y: 2 } }]);
+  // 前の版の JSON には管がない
+  const { conduits: _drop, ...old } = base;
+  assert.deepEqual(normalizeDoc(old)?.conduits, []);
+});
+
+test('読み込むとき、線の長さは空でない文字だけ、文字をずらした量は形の正しいものだけ残す', () => {
+  const base = sampleNo1();
+  const wires = base.wires.map((w, i) =>
+    i === 0 ? { ...w, length: '150mm', labelOffset: { x: 3, y: -4 } } : i === 1 ? { ...w, length: ' ', labelOffset: { x: 'a', y: 1 } } : w,
+  ) as unknown as typeof base.wires;
+  const d = normalizeDoc({ ...base, wires });
+  assert.equal(d?.wires[0].length, '150mm');
+  assert.deepEqual(d?.wires[0].labelOffset, { x: 3, y: -4 });
+  assert.equal('length' in (d?.wires[1] ?? {}), false);
+  assert.equal('labelOffset' in (d?.wires[1] ?? {}), false);
+});

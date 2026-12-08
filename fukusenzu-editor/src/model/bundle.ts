@@ -5,7 +5,7 @@
 import type { BundleNote, Doc, Wire, WireColor } from './types.ts';
 import { COLOR_NAMES } from './types.ts';
 import type { SectionCable } from './check.ts';
-import { bundleCableOf, bundlesOf, colorDiff, sectionCables, sectionName, sectionOf } from './check.ts';
+import { bundleCableOf, bundlesOf, colorDiff, isInsulatedSpec, sectionCables, sectionName, sectionOf } from './check.ts';
 
 /** ケーブルの種類の候補（入力欄の候補） */
 export const COMMON_CABLE_SPECS = [
@@ -75,6 +75,11 @@ export function bundleLabel(note: BundleNote | undefined): string[] {
   return [note?.spec?.trim(), note?.length?.trim()].filter((x): x is string => !!x);
 }
 
+/** 線（電線 1 本）の横に書く文字の行（1 行目に種類（指定したときだけ。例：IV1.6）、2 行目に長さ。ないものは行ごと省く） */
+export function wireLabel(w: Wire): string[] {
+  return [w.kind ? `${w.kind}${w.size}` : undefined, w.length?.trim()].filter((x): x is string => !!x);
+}
+
 /** 電線のケーブルを変える。電線がなくなったケーブルの書き込みは消す */
 export function setWireBundle(doc: Doc, wireId: string, name: string | undefined): Doc {
   const wires = doc.wires.map((w) => {
@@ -87,13 +92,18 @@ export function setWireBundle(doc: Doc, wireId: string, name: string | undefined
 
 /** 書き込みを変える。空の項目は消し、何も残らなければ書き込みごと消す */
 export function setBundleNote(doc: Doc, name: string, patch: Partial<Omit<BundleNote, 'name'>>): Doc {
-  const cur = doc.bundles.find((n) => n.name === name) ?? { name };
+  return { ...doc, bundles: updateNotes(doc.bundles, name, patch) };
+}
+
+/** 書き込みの並び（ケーブルの楕円か管の円柱）の 1 つを変える。空の項目は消し、何も残らなければ書き込みごと消す */
+export function updateNotes(notes: BundleNote[], name: string, patch: Partial<Omit<BundleNote, 'name'>>): BundleNote[] {
+  const cur = notes.find((n) => n.name === name) ?? { name };
   const next: BundleNote = { ...cur, ...patch };
   for (const k of ['spec', 'length'] as const) if (!next[k]?.trim()) delete next[k];
   for (const k of ['at', 'label'] as const) if (!next[k]) delete next[k];
   const keep = Object.keys(next).length > 1;
-  const others = doc.bundles.filter((n) => n.name !== name);
-  return { ...doc, bundles: keep ? [...others, next] : others };
+  const others = notes.filter((n) => n.name !== name);
+  return keep ? [...others, next] : others;
 }
 
 export interface CutResult {
@@ -110,11 +120,17 @@ export interface CutResult {
  * 横切った電線がちょうど 1 本のケーブルの電線全部なら、新しく作らずに、そのケーブルの楕円を横切った所へ動かす
  */
 export function cutBundle(doc: Doc, hits: { id: string; p: { x: number; y: number } }[]): CutResult {
-  const wires = hits.map((h) => doc.wires.find((w) => w.id === h.id)).filter((w): w is Wire => !!w);
+  const crossed = hits.map((h) => doc.wires.find((w) => w.id === h.id)).filter((w): w is Wire => !!w);
+  // 種類（IV など）を指定した電線は、ケーブルの心線ではないので入れない
+  const typed = crossed.filter((w) => w.kind);
+  const wires = crossed.filter((w) => !w.kind);
   const through = wires.filter((w) => sectionOf(doc, w));
   const skipped = wires.length - through.length;
-  const skipNote = skipped > 0 ? `渡り線・ボックスの中の電線 ${skipped} 本は入れていません。` : '';
+  const skipNote =
+    (skipped > 0 ? `渡り線・ボックスの中の電線 ${skipped} 本は入れていません。` : '') +
+    (typed.length > 0 ? `種類（${[...new Set(typed.map((w) => w.kind))].join('、')}）を指定した電線 ${typed.length} 本は、ケーブルの心線ではないので入れていません。` : '');
   if (through.length === 0) {
+    if (typed.length > 0 && wires.length === 0) return { doc, message: skipNote };
     return { doc, message: wires.length > 0 ? '横切ったのは渡り線かボックスの中の電線だけです。ケーブルに入れるのは、2 か所の間を通る電線です。' : '電線を横切っていません。ケーブルにする電線を横切るようにドラッグします。' };
   }
   const keys = [...new Set(through.map((w) => sectionOf(doc, w) as string))];
@@ -163,6 +179,8 @@ export interface AutoBundleResult {
 
 /**
  * まだケーブルに入れていない電線を、区間ごとに単線図のケーブルへ割り当てる。分けてある電線はそのまま。
+ * 種類（IV など）を指定した電線と、ケーブルに入れずに管に入れた電線は、1 本ずつの絶縁電線なので分けない。
+ * そのぶんの単線図のケーブル（IV1.6×3(E19) など、管に通すもの）も数えない。
  * 1 本のケーブルの色（2 心なら黒・白、3 心なら黒・白・赤）がそろうように、同じ色の電線から順に入れる。
  * 区間のケーブルが 2 本以上あるとき（スイッチボックスへの VVF1.6-2C×2 など）は、色の合う組のうち、
  * 図で並んで走っている電線どうしを組にする（gap：2 本の電線の離れ具合。なければ電線の順に組む）。どの組も 1 つの例にすぎない。
@@ -171,8 +189,15 @@ export interface AutoBundleResult {
  */
 export function autoBundle(doc: Doc, gap?: (a: Wire, b: Wire) => number): AutoBundleResult {
   const free = new Map<string, Wire[]>();
+  // 管に直接入れた絶縁電線がある区間（単線図の管のケーブルは、その電線のぶん）
+  const piped = new Set<string>();
   for (const w of doc.wires) {
     if (w.bundle) continue;
+    if (w.kind || w.conduit) {
+      const key = sectionOf(doc, w);
+      if (key) piped.add(key);
+      continue;
+    }
     const key = sectionOf(doc, w);
     if (!key) continue;
     free.set(key, [...(free.get(key) ?? []), w]);
@@ -191,7 +216,8 @@ export function autoBundle(doc: Doc, gap?: (a: Wire, b: Wire) => number): AutoBu
 
   for (const [key, ws] of free) {
     const where = sectionName(doc, key);
-    const all = sectionCables(doc, key);
+    // 管に絶縁電線を直接通すもの（IV1.6×3(E19) など）は、管に入れた電線のぶんなので外す
+    const all = sectionCables(doc, key).filter((c) => !(piped.has(key) && isInsulatedSpec(c.spec)));
     // 分けてあるケーブルの分を、単線図のケーブルから外す
     const rest = [...all];
     for (const b of existing) {

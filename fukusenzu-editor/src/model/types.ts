@@ -53,6 +53,14 @@ export type WireColor = (typeof WIRE_COLORS)[number];
 export const WIRE_SIZES = ['1.6', '2.0', '2.6'] as const;
 export type WireSize = (typeof WIRE_SIZES)[number];
 
+/**
+ * 電線の種類（ケーブルに入れずに 1 本ずつ使う絶縁電線）。省略は「指定しない」。
+ * ケーブルの心線の種類はケーブルで決まるので、ここには書かない
+ */
+export const WIRE_KINDS = ['IV'] as const;
+export type WireKind = (typeof WIRE_KINDS)[number];
+export const WIRE_KIND_NAMES: Record<WireKind, string> = { IV: 'IV（600V ビニル絶縁電線）' };
+
 /** 電線の線の形。straight＝折れ点を直線で結ぶ、orthogonal＝縦と横の線だけ、curved＝なめらかな曲線 */
 export const WIRE_STYLES = ['straight', 'orthogonal', 'curved'] as const;
 export type WireStyle = (typeof WIRE_STYLES)[number];
@@ -177,11 +185,23 @@ export interface Wire {
    * 単線図のケーブル（Doc.cables）の id ではない。図の楕円と回路チェックに使うだけで、AI には渡さない
    */
   bundle?: string;
+  /** 電線の種類（IV など）。省略は指定しない */
+  kind?: WireKind;
+  /** 長さなど（例：150mm）。線の横に、種類（指定したとき）と一緒に書くだけで、チェックしない */
+  length?: string;
+  /** 線の横の文字を、自動の位置からずらす量。ずらすと線から引き出し線を引く */
+  labelOffset?: Point;
+  /**
+   * 施工でこの電線を通す管の名前（「1」「2」…）。同じ名前の電線を 1 本の管（E19、PF16 など）に通す。
+   * ケーブルの心線なら、そのケーブルの電線全部を同じ管に通す。単線図の Doc.cables とは別。AI には渡さない
+   */
+  conduit?: string;
 }
 
 /**
  * 複線図のケーブル（電線の bundle の名前ごと）に書き込むもの：楕円の位置と、種類・長さの文字。
- * 書き込みも動かしもしていないケーブルには、これがない（楕円は自動の位置に描く）
+ * 書き込みも動かしもしていないケーブルには、これがない（楕円は自動の位置に描く）。
+ * 管（電線の conduit の名前ごと）の書き込みも同じ形で、楕円の代わりに円柱を描く（種類は E19、PF16 など）
  */
 export interface BundleNote {
   /** 電線の bundle と同じ名前 */
@@ -254,6 +274,8 @@ export interface Doc {
   memos: Memo[];
   /** 複線図のケーブル（楕円）に書き込んだ種類・長さと、楕円の位置 */
   bundles: BundleNote[];
+  /** 複線図の管（円柱）に書き込んだ種類（E19 など）・長さと、円柱の位置。形はケーブルの書き込みと同じ */
+  conduits: BundleNote[];
   /** 施工条件などのメモ（AI に渡す） */
   conditions: string;
   /** 問題の単線図など（画像か PDF） */
@@ -274,6 +296,7 @@ export function emptyDoc(): Doc {
     regions: [],
     memos: [],
     bundles: [],
+    conduits: [],
     conditions: '',
     reference: [],
     links: [],

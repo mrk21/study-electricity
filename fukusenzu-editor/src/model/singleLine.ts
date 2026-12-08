@@ -2,9 +2,15 @@
 // 場所（ボックス、器具、同じスイッチボックスの器具のまとまり）が単線図の記号、場所の組（区間）が単線図の線になる。
 // 線に書くケーブルの種類と長さは、複線図に書いてあるもの（ケーブルの楕円の種類・長さ）を先に使い、
 // なければ「単線図のケーブル」の表、それもなければ電線の本数と太さから推定する。
+// 管（円柱）に入れた電線は「IV1.6×3(E19)」「VVF1.6-2C(PF16)」のように、中身のあとに括弧で管を書く。
+// 線の長さは中のケーブルと電線の長さで、円柱に書いた管の長さ（材料の管の長さ）は使わない。
+// 管の種類は円柱に書いたもの、なければ表の括弧の中。中身の絶縁電線の種類は、電線に指定した種類（IV）、
+// 円柱に「IV1.6×3(E19)」と中身ごと書いたもの、表の順に使い、どれもなければ IV と推定する。
 
 import type { Box, Device, Doc, Wire, WireSize } from './types.ts';
-import { bundlesOf, normSpec, sectionCables, sectionName, sectionOf } from './check.ts';
+import type { SectionCable } from './check.ts';
+import { bundlesOf, conduitsOf, hasPipe, isInsulatedSpec, normSpec, pipePart, sectionCables, sectionName, sectionOf } from './check.ts';
+import { contentsPart, insulatedLabel } from './conduit.ts';
 
 export interface SLPlace {
   /** check.ts の placeOf と同じ名前（ボックスの id、器具の id、"g:スイッチボックス名"、"j:接続点の id"） */
@@ -28,6 +34,8 @@ export interface SLCable {
   wires: Wire[];
   /** ケーブル分けの名前 */
   bundle?: string;
+  /** 管の名前（管に入れた電線をまとめたもの。spec は「中身(管)」） */
+  conduit?: string;
 }
 
 export interface SLRun {
@@ -76,6 +84,11 @@ function places(doc: Doc): Map<string, SLPlace> {
   return out;
 }
 
+/** 電線に書いた長さ（同じものは 1 つに）。書いていなければ undefined */
+function wireLengths(ws: Wire[]): string | undefined {
+  return [...new Set(ws.map((w) => w.length?.trim()).filter((x): x is string => !!x))].join('、') || undefined;
+}
+
 export function buildSingleLine(doc: Doc): SingleLine {
   const placeMap = places(doc);
   const bySection = new Map<string, Wire[]>();
@@ -93,44 +106,105 @@ export function buildSingleLine(doc: Doc): SingleLine {
     const [a, b] = key.split('|');
     const table = sectionCables(doc, key);
     const left = [...table];
-    const takeTable = (cores: number) => {
-      const i = left.findIndex((c) => c.cores === cores);
+    const takeTable = (ok: (c: SectionCable) => boolean) => {
+      const i = left.findIndex(ok);
       return i >= 0 ? left.splice(i, 1)[0] : undefined;
     };
     const cables: SLCable[] = [];
     const problems: string[] = [];
-    // ケーブル分けしたもの（電線が全部この区間にあるケーブルだけ）
     const used = new Set<string>();
-    for (const [name, ws] of bundlesOf(wires)) {
-      if (doc.wires.some((w) => w.bundle === name && sectionOf(doc, w) !== key)) continue;
-      for (const w of ws) used.add(w.id);
+    const usedBundles = new Set<string>();
+
+    // ケーブル 1 本の種類：楕円に書いたもの、表、推定の順。inPipe：管の中のケーブル（表の種類の括弧の管は、管のほうに書く）
+    const cableOf = (name: string, ws: Wire[], inPipe: boolean): { cable: SLCable; pipe?: string } => {
       const note = doc.bundles.find((n) => n.name === name);
       const written = note?.spec?.trim();
-      const fromTable = takeTable(ws.length);
+      const fromTable = takeTable((c) => c.cores === ws.length);
+      const pipe = inPipe && fromTable && hasPipe(fromTable.spec) ? pipePart(fromTable.spec) : undefined;
+      // 長さは楕円に書いたもの、なければ心線に書いたもの
+      const base = { length: note?.length?.trim() || wireLengths(ws), wires: ws, bundle: name };
       if (written) {
-        cables.push({ spec: written, source: 'note', length: note?.length, wires: ws, bundle: name });
-        if (hasTable && !table.some((c) => normSpec(c.spec) === normSpec(written))) {
-          problems.push(`ケーブル ${name} に書いた種類 ${written} は、単線図の表のこの区間にありません`);
-        }
-      } else if (fromTable) {
-        cables.push({ spec: fromTable.spec, source: 'table', length: note?.length, wires: ws, bundle: name });
-      } else {
-        cables.push({ spec: guessSpec(ws), source: 'guess', length: note?.length, wires: ws, bundle: name });
+        const known = table.some((c) => normSpec(c.spec) === normSpec(written) || (inPipe && normSpec(contentsPart(c.spec) ?? '') === normSpec(written)));
+        if (hasTable && !known) problems.push(`ケーブル ${name} に書いた種類 ${written} は、単線図の表のこの区間にありません`);
+        return { cable: { spec: written, source: 'note', ...base }, pipe };
       }
+      if (fromTable) return { cable: { spec: pipe ? (contentsPart(fromTable.spec) ?? fromTable.spec) : fromTable.spec, source: 'table', ...base }, pipe };
+      return { cable: { spec: guessSpec(ws), source: 'guess', ...base } };
+    };
+
+    // 管（電線が全部この区間にある管だけ）。中にあるケーブルと絶縁電線をまとめて「中身(管)」と書く
+    for (const [name, ws] of conduitsOf(wires)) {
+      if (doc.wires.some((w) => w.conduit === name && sectionOf(doc, w) !== key)) continue;
+      const note = doc.conduits.find((n) => n.name === name);
+      const written = note?.spec?.trim();
+      const parts: { text: string; source: SpecSource }[] = [];
+      // 線の長さ：中のケーブルと電線の長さ。円柱に書いた長さは管そのものの長さなので使わない
+      const lengths: string[] = [];
+      let pipeFromTable: string | undefined;
+      // 丸ごと入っているケーブル
+      const inner = [...bundlesOf(ws)].filter(([bn, bws]) => doc.wires.filter((w) => w.bundle === bn).length === bws.length);
+      for (const [bn, bws] of inner) {
+        const { cable, pipe } = cableOf(bn, bws, true);
+        parts.push({ text: cable.spec, source: cable.source });
+        if (cable.length) lengths.push(cable.length);
+        pipeFromTable ??= pipe;
+        usedBundles.add(bn);
+      }
+      const innerIds = new Set(inner.flatMap(([, bws]) => bws.map((w) => w.id)));
+      const loose = ws.filter((w) => !innerIds.has(w.id));
+      if (loose.length > 0) {
+        const t = takeTable((c) => hasPipe(c.spec) && isInsulatedSpec(c.spec) && c.cores === loose.length);
+        if (t) pipeFromTable ??= pipePart(t.spec);
+        const writtenContents = written ? contentsPart(written) : undefined;
+        if (writtenContents) parts.push({ text: writtenContents, source: 'note' });
+        else if (loose.every((w) => w.kind)) parts.push({ text: insulatedLabel(loose), source: 'note' });
+        else if (t) parts.push({ text: contentsPart(t.spec) ?? insulatedLabel(loose), source: 'table' });
+        else parts.push({ text: insulatedLabel(loose), source: 'guess' });
+      }
+      const pipe: { text: string; source: SpecSource } = written
+        ? { text: pipePart(written), source: 'note' }
+        : pipeFromTable
+          ? { text: pipeFromTable, source: 'table' }
+          : { text: '管', source: 'guess' };
+      if (written && hasTable && !table.some((c) => hasPipe(c.spec) && normSpec(pipePart(c.spec)) === normSpec(pipePart(written)))) {
+        problems.push(`管 ${name} に書いた種類 ${written} は、単線図の表のこの区間にありません`);
+      }
+      const sources = [...parts.map((p) => p.source), pipe.source];
+      const source: SpecSource = sources.includes('guess') ? 'guess' : sources.includes('table') ? 'table' : 'note';
+      const looseLength = wireLengths(loose);
+      if (looseLength) lengths.push(looseLength);
+      const length = [...new Set(lengths)].join('、') || undefined;
+      cables.push({ spec: `${parts.map((p) => p.text).join('、')}(${pipe.text})`, source, length, wires: ws, conduit: name });
+      for (const w of ws) used.add(w.id);
     }
-    // ケーブル分けしていない電線
-    const free = wires.filter((w) => !used.has(w.id));
+
+    // ケーブル分けしたもの（電線が全部この区間にあるケーブルだけ）
+    for (const [name, ws] of bundlesOf(wires)) {
+      if (usedBundles.has(name) || ws.some((w) => used.has(w.id))) continue;
+      if (doc.wires.some((w) => w.bundle === name && sectionOf(doc, w) !== key)) continue;
+      for (const w of ws) used.add(w.id);
+      cables.push(cableOf(name, ws, false).cable);
+    }
+    // ケーブル分けしていない電線。種類（IV など）を指定したものは、1 本ずつの絶縁電線として書く
+    const rest = wires.filter((w) => !used.has(w.id));
+    const typed = rest.filter((w) => w.kind);
+    if (typed.length > 0) {
+      takeTable((c) => isInsulatedSpec(c.spec) && !hasPipe(c.spec) && c.cores === typed.length);
+      cables.push({ spec: insulatedLabel(typed), source: 'note', length: wireLengths(typed), wires: typed });
+    }
+    const free = rest.filter((w) => !w.kind);
     if (free.length > 0) {
       const cores = left.reduce((s, c) => s + c.cores, 0);
+      const length = wireLengths(free);
       if (left.length > 0 && cores === free.length) {
-        for (const c of left) cables.push({ spec: c.spec, source: 'table', wires: left.length === 1 ? free : [] });
+        for (const c of left) cables.push({ spec: c.spec, source: 'table', length, wires: left.length === 1 ? free : [] });
         left.length = 0;
       } else if (table.length === 0 && free.length <= 3) {
-        cables.push({ spec: guessSpec(free), source: 'guess', wires: free });
+        cables.push({ spec: guessSpec(free), source: 'guess', length, wires: free });
       } else if (table.length === 0) {
-        cables.push({ spec: `電線 ${free.length} 本`, source: 'guess', wires: free });
+        cables.push({ spec: `電線 ${free.length} 本`, source: 'guess', length, wires: free });
       } else {
-        for (const c of left) cables.push({ spec: c.spec, source: 'table', wires: [] });
+        for (const c of left) cables.push({ spec: c.spec, source: 'table', length, wires: [] });
         left.length = 0;
       }
     }

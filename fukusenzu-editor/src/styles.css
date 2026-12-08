@@ -699,3 +699,13 @@ button.link-btn {
   font-weight: bold;
   text-decoration: underline;
 }
+
+/* 管の種類のボタン（金属管・合成樹脂管・可とう・地中の行） */
+.pipe-presets .row {
+  gap: 4px;
+  align-items: center;
+  margin: 2px 0;
+}
+.pipe-presets .muted {
+  min-width: 5.5em;
+}

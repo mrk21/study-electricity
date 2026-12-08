@@ -1,7 +1,7 @@
 // ケーブルの楕円の形のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OVAL_RY, autoOval, ovalAt, ovalLabel } from '../src/editor/bundleGeom.ts';
+import { OVAL_RY, PIPE_HALF, alongDir, autoOval, lineLabel, ovalAt, ovalLabel, pipeOf } from '../src/editor/bundleGeom.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
 
@@ -81,4 +81,61 @@ test('2 行の文字：右に書くときは行のまとまりの真ん中を端
   near(ovalLabel(v, undefined, 2, 14).p.y, ovalLabel(v).p.y - 7);
   const h = ovalAt([0, 10].map((y) => [{ x: 0, y }, { x: 300, y }]), { x: 150, y: 5 });
   near(ovalLabel(h, undefined, 2, 14).p.y, ovalLabel(h).p.y - 14);
+});
+
+test('管の円柱：縦に走る電線なら上の端が丸ごとの楕円、下の端は下にふくらむ半分。横に走る電線なら左が丸ごと', () => {
+  const v = ovalAt(
+    [
+      [{ x: 100, y: 0 }, { x: 100, y: 200 }],
+      [{ x: 110, y: 0 }, { x: 110, y: 200 }],
+    ],
+    { x: 105, y: 80 },
+  );
+  assert.deepEqual(alongDir(v), { x: 0, y: 1 });
+  const p = pipeOf(v);
+  near(p.top.y, 80 - PIPE_HALF);
+  near(p.bottom.y, 80 + PIPE_HALF);
+  // 左の線 → 下の端の半分（sweep 0 で下にふくらむ）→ 右の線
+  assert.equal(p.d, `M 93 ${80 - PIPE_HALF} L 93 ${80 + PIPE_HALF} A 12 ${OVAL_RY} 0 0 0 117 ${80 + PIPE_HALF} L 117 ${80 - PIPE_HALF}`);
+  const h = ovalAt(
+    [
+      [{ x: 0, y: 100 }, { x: 200, y: 100 }],
+      [{ x: 0, y: 110 }, { x: 200, y: 110 }],
+    ],
+    { x: 80, y: 105 },
+  );
+  assert.deepEqual(alongDir(h), { x: 1, y: 0 });
+  const q = pipeOf(h);
+  near(q.top.x, 80 - PIPE_HALF);
+  assert.match(q.d, / A 12 6 90 0 1 /, '右にふくらむ');
+});
+
+test('自動：管の円柱は、両端も電線が並んで走る所に置く', () => {
+  // 2 本の電線は y=0〜100 で並び、そこから先は離れていく
+  const lines = [
+    [{ x: 100, y: 0 }, { x: 100, y: 100 }, { x: 40, y: 200 }],
+    [{ x: 110, y: 0 }, { x: 110, y: 100 }, { x: 170, y: 200 }],
+  ];
+  const o = autoOval(lines, { others: [], blocked: () => false, placed: [], extent: PIPE_HALF });
+  assert.ok(o.c.y + PIPE_HALF <= 100 + 1e-6, `円柱の下の端 ${o.c.y + PIPE_HALF} が、電線の離れ始める所より上`);
+});
+
+test('線の横の文字：横向きの線は真ん中の下、縦向きの線は真ん中の左。ずらすとその分だけ動く', () => {
+  const h = lineLabel([{ x: 0, y: 50 }, { x: 200, y: 50 }], 2, 14);
+  assert.equal(h.anchor, 'middle');
+  near(h.end.x, 100);
+  near(h.p.x, 100);
+  assert.ok(h.p.y > 50, '線の下');
+  const v = lineLabel([{ x: 80, y: 0 }, { x: 80, y: 100 }], 2, 14);
+  assert.equal(v.anchor, 'end');
+  assert.ok(v.p.x < 80, '線の左');
+  near(v.p.y, 50 + 4 - 7);
+  near(lineLabel([{ x: 80, y: 0 }, { x: 80, y: 100 }], 2, 14, { x: -10, y: 5 }).p.x, v.p.x - 10);
+});
+
+test('線の横の文字：真ん中に楕円や円柱があれば、線に沿ってずらす', () => {
+  const line = [{ x: 0, y: 50 }, { x: 200, y: 50 }];
+  near(lineLabel(line).end.x, 100);
+  near(lineLabel(line, 1, 0, undefined, [{ c: { x: 100, y: 50 }, r: 30 }]).end.x, 60);
+  near(lineLabel(line, 1, 0, undefined, [{ c: { x: 80, y: 50 }, r: 30 }]).end.x, 140);
 });

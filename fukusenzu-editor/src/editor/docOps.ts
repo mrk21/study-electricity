@@ -6,6 +6,7 @@ import { MEMO_SIZE, isJointEp, lookPatch, newId } from '../model/types.ts';
 import { BLOCK_LEFT_SUFFIX, blockLeftId, blockTerminalNames, deviceSize, terminalDefs, terminalPos } from '../model/devices.ts';
 import { recommendSleeve } from '../model/sleeve.ts';
 import { ungroupBundle } from '../model/bundle.ts';
+import { ungroupConduit } from '../model/conduit.ts';
 import type { Selection } from './editorTypes.ts';
 
 export const GRID = 10;
@@ -206,6 +207,9 @@ export function deleteSelection(doc: Doc, sel: Selection): Doc {
     case 'bundle':
       // ケーブルの楕円を消す＝ケーブル分けを解く（電線は残す）
       return ungroupBundle(doc, sel.id);
+    case 'conduit':
+      // 管の円柱を消す＝管をなくす（電線は残す）
+      return ungroupConduit(doc, sel.id);
   }
 }
 
@@ -284,8 +288,8 @@ export function contentBounds(doc: Doc): { x: number; y: number; w: number; h: n
     addP(r.x + r.w, r.y + r.h);
   }
   for (const w of doc.wires) for (const p of w.points) addP(p.x, p.y, 10);
-  // 動かした楕円と、離して書いた文字（だいたいの範囲）
-  for (const n of doc.bundles) {
+  // 動かした楕円・円柱と、離して書いた文字（だいたいの範囲）
+  for (const n of [...doc.bundles, ...doc.conduits]) {
     if (!n.at) continue;
     addP(n.at.x, n.at.y, 40);
     if (n.label) addP(n.at.x + n.label.x, n.at.y + n.label.y, 80);

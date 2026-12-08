@@ -1,5 +1,6 @@
 // 複線図のケーブルの楕円の形。1 本のケーブルの電線（並んで走る所）を、横切るように囲む。
 // 手書きの複線図で「ケーブル単位で電線を囲む」書き方（電気工事士受験対策ネット、watt-mag など）に合わせた。
+// 管は、同じ楕円を電線に沿って伸ばした円柱で描く（公式解答の複線図、ほーざん・shikakuya の解説の描き方）。
 
 import type { Point } from '../model/types.ts';
 import { alongAt, nearestOn } from './wireGeom.ts';
@@ -95,6 +96,8 @@ export interface AutoOvalOptions {
   blocked(p: Point): boolean;
   /** もう置いた楕円（重ならないように） */
   placed: Oval[];
+  /** 管の円柱のときの、電線に沿った半分の長さ（両端も電線が並んで走る所に来るようにする） */
+  extent?: number;
 }
 
 /**
@@ -113,14 +116,32 @@ export function autoOval(lines: Point[][], opts: AutoOvalOptions): Oval {
       const [e1, e2] = o.ends;
       let hit = 0;
       for (const l of opts.others) for (let i = 0; i < l.length - 1; i++) if (crosses(e1, e2, l[i], l[i + 1])) hit++;
-      const near = opts.placed.some((q) => len(sub(q.c, o.c)) < Math.max(q.rx, o.rx) + OVAL_RY);
+      const ext = opts.extent ?? 0;
+      const near = opts.placed.some((q) => len(sub(q.c, o.c)) < Math.max(q.rx, o.rx) + OVAL_RY + ext);
+      // 円柱の両端：電線が離れていく（幅が広がる）所や、ボックスの中に掛からないように
+      let ends = 0;
+      if (ext > 0) {
+        const v = alongDir(o);
+        for (const k of [-1, 1]) {
+          const p = { x: o.c.x + v.x * ext * k, y: o.c.y + v.y * ext * k };
+          const e = ovalAt(lines, p);
+          ends += Math.abs(e.rx - o.rx) * 4 + (opts.blocked(p) ? 60 : 0);
+        }
+      }
       // 楕円は電線を直角に横切る。電線の向きと長い軸がそろう所（曲がり角、電線どうしが離れていく所）は避ける
       const along = Math.max(...o.cut.map((q, i) => {
         const d = dirNear(lines[i], q);
         return Math.abs(d.x * o.u.x + d.y * o.u.y);
       }));
       const score =
-        span * 2 + Math.max(0, off - 2) * 20 + hit * 80 + (opts.blocked(o.c) ? 60 : 0) + (near ? 40 : 0) + Math.max(0, along - 0.2) * 300 + Math.abs(t - 0.5) * 20;
+        span * 2 +
+        Math.max(0, off - 2) * 20 +
+        hit * 80 +
+        (opts.blocked(o.c) ? 60 : 0) +
+        (near ? 40 : 0) +
+        Math.max(0, along - 0.2) * 300 +
+        Math.abs(t - 0.5) * 20 +
+        ends;
       if (score < bestScore) {
         bestScore = score;
         best = o;
@@ -144,8 +165,70 @@ export function ovalLabel(o: Oval, offset?: Point, lines = 1, lineHeight = 0): {
   return { end, p, anchor: horiz ? 'start' : 'middle' };
 }
 
+/**
+ * 線（電線 1 本）の横に書く文字の位置（p は 1 行目のベースライン）。線の真ん中（end）から、線に直角に少し離す。
+ * 横向きの線は下に、縦向きの線は左に書く（色の文字は線の真ん中の右上なので、重ならない側）。offset で動かせる。
+ * lines：行数、lineHeight：行の間隔。avoid：近づけたくない所（楕円・円柱。中心と半径）。真ん中が近ければ、線に沿ってずらす
+ */
+export function lineLabel(
+  line: Point[],
+  lines = 1,
+  lineHeight = 0,
+  offset?: Point,
+  avoid: { c: Point; r: number }[] = [],
+): { end: Point; p: Point; anchor: 'middle' | 'end' } {
+  const free = (q: Point) => avoid.every((a) => len(sub(q, a.c)) > a.r);
+  const t = [0.5, 0.3, 0.7, 0.2, 0.8].find((k) => free(alongAt(line, k))) ?? 0.5;
+  const end = alongAt(line, t);
+  const d = dirNear(line, end);
+  const horiz = Math.abs(d.x) >= Math.abs(d.y);
+  const extra = Math.max(0, lines - 1) * lineHeight;
+  const base = horiz ? { x: end.x, y: end.y + 15 } : { x: end.x - 7, y: end.y + 4 - extra / 2 };
+  const p = offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
+  return { end, p, anchor: horiz ? 'middle' : 'end' };
+}
+
 /** 楕円の回転（度） */
 export const ovalAngle = (o: Oval): number => (Math.atan2(o.u.y, o.u.x) * 180) / Math.PI;
+
+/** 管の円柱の、電線に沿った半分の長さ */
+export const PIPE_HALF = 16;
+
+/** 電線に沿った向き（楕円の長い軸に直角）。下向きか右向きにそろえる（円柱の上か左の端を、丸ごとの楕円にするため） */
+export function alongDir(o: Oval): Point {
+  // || 0：-0 を 0 にそろえる
+  const v = { x: -o.u.y || 0, y: o.u.x || 0 };
+  return v.y < -1e-9 || (Math.abs(v.y) < 1e-9 && v.x < 0) ? { x: -v.x || 0, y: -v.y || 0 } : v;
+}
+
+export interface Pipe {
+  /** 上か左の端の楕円（丸ごと描く）の中心 */
+  top: Point;
+  /** 下か右の端の楕円（手前の半分だけ描く）の中心 */
+  bottom: Point;
+  /** 円柱の外形と下の端の半分の楕円（SVG の path） */
+  d: string;
+}
+
+/**
+ * 管の円柱。楕円 o を、電線に沿って ±h ずらした 2 つの楕円にして、両端を線で結ぶ。
+ * 上か左の端の楕円は丸ごと（ellipse で描く）、下か右の端は手前の半分だけ（公式解答の複線図と同じ形）
+ */
+export function pipeOf(o: Oval, h = PIPE_HALF): Pipe {
+  const v = alongDir(o);
+  const top = { x: o.c.x - v.x * h, y: o.c.y - v.y * h };
+  const bottom = { x: o.c.x + v.x * h, y: o.c.y + v.y * h };
+  const side = (c: Point, k: number) => ({ x: c.x + o.u.x * o.rx * k, y: c.y + o.u.y * o.rx * k });
+  const [t1, t2, b1, b2] = [side(top, -1), side(top, 1), side(bottom, -1), side(bottom, 1)];
+  // 下の端の半分：-u から +u へ、外側（+v）にふくらむ向き。v が u を 90° 回した向きなら sweep 0
+  const rot = { x: -o.u.y, y: o.u.x };
+  const sweep = rot.x * v.x + rot.y * v.y > 0 ? 0 : 1;
+  const f = (p: Point) => `${round(p.x)} ${round(p.y)}`;
+  const d = `M ${f(t1)} L ${f(b1)} A ${round(o.rx)} ${round(o.ry)} ${round(ovalAngle(o))} 0 ${sweep} ${f(b2)} L ${f(t2)}`;
+  return { top, bottom, d };
+}
+
+const round = (x: number) => Math.round(x * 100) / 100;
 
 /** 2 本の電線が、どれだけ離れて走っているか（互いの線に沿った点から、もう一方の線までの距離の平均） */
 export function wireGap(a: Point[], b: Point[]): number {

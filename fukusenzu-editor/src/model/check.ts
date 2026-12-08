@@ -183,9 +183,38 @@ export function bundlesOf(wires: Wire[]): Map<string, Wire[]> {
   return new Map([...map.entries()].sort(([a], [b]) => a.localeCompare(b, 'ja', { numeric: true })));
 }
 
+/** 複線図の管（電線の conduit）を、名前ごとにまとめる。名前は数の順 */
+export function conduitsOf(wires: Wire[]): Map<string, Wire[]> {
+  const map = new Map<string, Wire[]>();
+  for (const w of wires) {
+    if (!w.conduit) continue;
+    const list = map.get(w.conduit) ?? [];
+    list.push(w);
+    map.set(w.conduit, list);
+  }
+  return new Map([...map.entries()].sort(([a], [b]) => a.localeCompare(b, 'ja', { numeric: true })));
+}
+
 /** 種類の書き方をそろえる（空白、全角・半角、大文字・小文字の違いを無視） */
 export function normSpec(spec: string): string {
   return spec.normalize('NFKC').replace(/\s/g, '').toUpperCase().replace(/[X*]/g, '×');
+}
+
+/** 種類のうち管の部分。「IV1.6×3(E19)」のように中身ごと書いたときは括弧の中、そうでなければ全体（E19） */
+export function pipePart(spec: string): string {
+  const s = spec.trim();
+  const m = s.match(/[(（]([^)）]+)[)）]\s*$/);
+  return (m ? m[1] : s).trim();
+}
+
+/** 単線図の種類が、管に通すもの（IV1.6×3(E19)、600V CV 5.5-2C (VE28) のように括弧で管を書いたもの）か */
+export function hasPipe(spec: string): boolean {
+  return /[(（][^)）]+[)）]\s*$/.test(spec.trim());
+}
+
+/** 単線図の種類が、ケーブルでなく 1 本ずつの絶縁電線（管に通す IV1.6×3(E19)、IV1.6 など）か */
+export function isInsulatedSpec(spec: string): boolean {
+  return /^IV/.test(normSpec(spec));
 }
 
 /**
@@ -311,6 +340,7 @@ function checkExpanded(doc: Doc): CheckReport {
   checkTerminalsConnected(ctx);
   checkCables(ctx, validWires);
   checkBundles(ctx, validWires);
+  checkConduits(ctx, validWires);
   const sim = simulate(ctx, validWires);
 
   const order: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
@@ -566,6 +596,11 @@ function checkBundles(ctx: Ctx, wires: Wire[]): void {
     if (local.length > 0) {
       add(ctx, 'error', 'bundle-local', `${label}に、渡り線かボックスの中の電線が入っています。ケーブルに入れるのは、2 か所の間を通る電線だけです。`, local.map((w) => w.id));
     }
+    const typed = ws.filter((w) => w.kind);
+    if (typed.length > 0) {
+      const kinds = [...new Set(typed.map((w) => w.kind))].join('、');
+      add(ctx, 'warning', 'bundle-kind', `${label}に、種類（${kinds}）を指定した電線が入っています。ケーブルの中の電線は心線で、種類はケーブルで決まります（電線の種類は「指定しない」にします）。`, typed.map((w) => w.id));
+    }
     const through = ws.filter((w) => sectionOf(doc, w));
     const ids = through.map((w) => w.id);
     const keys = [...new Set(through.map((w) => sectionOf(doc, w) as string))];
@@ -599,6 +634,9 @@ function checkBundles(ctx: Ctx, wires: Wire[]): void {
       }
     }
     if (!cable) continue;
+    if (isInsulatedSpec(cable.spec)) {
+      add(ctx, 'info', 'bundle-insulated', `${label}（${where}）の種類 ${cable.spec} は、ケーブルでなく 1 本ずつの IV 線です。ケーブル分けを解いて、ツールバーの「管」で囲むと、管と IV 線として描けます。`, ids);
+    }
     if (cable.colors.length > 0) {
       const { extra, missing } = colorDiff(cable.colors, through);
       if (extra.length > 0) {
@@ -620,9 +658,65 @@ function checkBundles(ctx: Ctx, wires: Wire[]): void {
       add(ctx, 'error', 'bundle-too-many', `${sectionName(doc, key)}のケーブルは、単線図では ${n} 本ですが、${names.length} 本（${names.join('、')}）に分けています。`, wires.filter((w) => w.bundle && names.includes(w.bundle)).map((w) => w.id));
     }
   }
-  const rest = wires.filter((w) => !w.bundle && sectionOf(doc, w));
+  // 種類（IV など）を指定した電線と管に入れた電線は 1 本ずつの絶縁電線。単線図で管に通す IV 線の区間の電線は checkConduits が知らせる
+  const rest = wires.filter((w) => {
+    if (w.bundle || w.kind || w.conduit) return false;
+    const key = sectionOf(doc, w);
+    if (!key) return false;
+    const table = sectionCables(doc, key);
+    return !(table.length > 0 && table.every((c) => isInsulatedSpec(c.spec)));
+  });
   if (rest.length > 0) {
     add(ctx, 'info', 'bundle-missing', `ケーブル分けをしていない電線が ${rest.length} 本あります（ツールバーの「ケーブル」で電線を横切るようにドラッグするか、「問題」タブの「自動で分ける」で分けます）。`, rest.map((w) => w.id));
+  }
+}
+
+/**
+ * 複線図の管（どの電線を 1 本の管に通すか）を調べる。管は 2 か所の間だけを通り、ケーブルは丸ごと通す。
+ * 円柱に種類を書いてあれば、単線図の表の管（IV1.6×3(E19) の E19 など）と比べる。
+ * 単線図の表で管に通す区間なのに管で囲んでいなければ知らせる（ケーブル分けか管を 1 つでも使っているときだけ）
+ */
+function checkConduits(ctx: Ctx, wires: Wire[]): void {
+  const doc = ctx.doc;
+  const pipes = conduitsOf(wires);
+  for (const [name, ws] of pipes) {
+    const label = `管 ${name}`;
+    const local = ws.filter((w) => !sectionOf(doc, w));
+    if (local.length > 0) {
+      add(ctx, 'error', 'conduit-local', `${label}に、渡り線かボックスの中の電線が入っています。管に入れるのは、2 か所の間を通る電線だけです。`, local.map((w) => w.id));
+    }
+    const through = ws.filter((w) => sectionOf(doc, w));
+    const keys = [...new Set(through.map((w) => sectionOf(doc, w) as string))];
+    if (keys.length > 1) {
+      add(ctx, 'error', 'conduit-section', `${label}の電線が、${keys.map((k) => sectionName(doc, k)).join('、')} に分かれています。1 本の管は 2 か所の間だけを通ります。`, through.map((w) => w.id));
+      continue;
+    }
+    // ケーブルは丸ごと管に通す
+    for (const [b, cores] of bundlesOf(ws)) {
+      const all = wires.filter((w) => w.bundle === b);
+      if (all.length > cores.length) {
+        add(ctx, 'error', 'conduit-cable-split', `ケーブル ${b} の心線の一部だけが${label}に入っています。ケーブルは丸ごと管に通します。`, all.map((w) => w.id));
+      }
+    }
+    if (keys.length === 0) continue;
+    const key = keys[0];
+    const written = doc.conduits.find((n) => n.name === name)?.spec?.trim();
+    const piped = sectionCables(doc, key).filter((c) => hasPipe(c.spec));
+    if (written && piped.length > 0 && !piped.some((c) => normSpec(pipePart(c.spec)) === normSpec(pipePart(written)))) {
+      const specs = [...new Set(piped.map((c) => c.spec))].join('、');
+      add(ctx, 'warning', 'conduit-spec', `${label}（${sectionName(doc, key)}）に書いた種類 ${written} は、単線図のこの区間の管（${specs}）と違います。`, through.map((w) => w.id));
+    }
+  }
+  if (pipes.size === 0 && !wires.some((w) => w.bundle)) return;
+  const seen = new Set<string>();
+  for (const c of doc.cables) {
+    if (!hasPipe(c.spec)) continue;
+    const key = [normalizePlace(doc, c.a), normalizePlace(doc, c.b)].sort().join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ws = wires.filter((w) => sectionOf(doc, w) === key);
+    if (ws.length === 0 || ws.some((w) => w.conduit)) continue;
+    add(ctx, 'info', 'conduit-missing', `${sectionName(doc, key)}は、単線図では ${c.spec} ですが、複線図の電線を管で囲んでいません（ツールバーの「管」で電線を横切るようにドラッグします）。`, ws.map((w) => w.id));
   }
 }
 

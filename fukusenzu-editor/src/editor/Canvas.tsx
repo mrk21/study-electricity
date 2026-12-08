@@ -14,9 +14,10 @@ import { MEMO_EMPTY, MEMO_LINE, addJoint, addWire, boxAt, contentBounds, epPos, 
 import { ruleShort } from '../model/joinRule.ts';
 import { alongMid, isHorizontal, moveSegment, nearestLeg, nearestOn, outDir, polyLength, routeOf, shapeOf, wireShape } from './wireGeom.ts';
 import type { Hit } from './pick.ts';
-import type { Oval } from './bundleGeom.ts';
-import { autoOval, ovalAngle, ovalAt, ovalLabel, segmentCrossing } from './bundleGeom.ts';
-import { bundleLabel, cutBundle, setBundleNote } from '../model/bundle.ts';
+import type { Oval, Pipe } from './bundleGeom.ts';
+import { PIPE_HALF, autoOval, lineLabel, ovalAngle, ovalAt, ovalLabel, pipeOf, segmentCrossing } from './bundleGeom.ts';
+import { bundleLabel, cutBundle, setBundleNote, wireLabel } from '../model/bundle.ts';
+import { cutConduit, setConduitNote } from '../model/conduit.ts';
 import { hitAttr, hitsFromElements, nextHit, sameHit } from './pick.ts';
 
 interface Props {
@@ -29,7 +30,7 @@ interface Props {
   wireLook: { style: WireStyle; rounded: boolean };
   highlights: Set<string>;
   showColorLabels: boolean;
-  /** ケーブル分けの番号を図に出す */
+  /** ケーブルの楕円と管の円柱、線の横の種類・長さを図に出す */
   showBundles: boolean;
   fitSignal: number;
   svgRef: RefObject<SVGSVGElement | null>;
@@ -56,10 +57,15 @@ type Drag =
   | { t: 'waypoint'; wireId: string; index: number; start: Point; orig: Point; moved: boolean; inserted: boolean }
   // 直角・曲線の線分を縦横に平行移動する。route：つかんだときの道筋（角だけ）、k：線分の番号
   | { t: 'segment'; wireId: string; route: Point[]; k: number; start: Point; moved: boolean }
-  // ケーブルの楕円（oval：電線に沿って動かす）か、その横の文字（label：楕円の端からずらす）
-  | { t: 'bundle'; name: string; part: 'oval' | 'label'; start: Point; orig: Point; moved: boolean }
-  // ケーブルの道具：電線を横切る線を引く（end：今の先）
-  | { t: 'cut'; start: Point; end: Point; moved: boolean };
+  // ケーブルの楕円か管の円柱（of）の、本体（oval：電線に沿って動かす）か、その横の文字（label：端からずらす）
+  | { t: 'bundle'; of: Grouping; name: string; part: 'oval' | 'label'; start: Point; orig: Point; moved: boolean }
+  // ケーブルか管の道具：電線を横切る線を引く（end：今の先）
+  | { t: 'cut'; of: Grouping; start: Point; end: Point; moved: boolean }
+  // 線の横の文字（種類・長さ）をずらす
+  | { t: 'wireLabel'; wireId: string; start: Point; orig: Point; moved: boolean };
+
+/** 電線のまとめ方：ケーブル（楕円）か管（円柱） */
+type Grouping = 'bundle' | 'conduit';
 
 type MoveTarget = 'device' | 'box' | 'joint' | 'region' | 'memo';
 
@@ -103,7 +109,11 @@ const BUNDLE_TEXT = '#c2410c';
 const BUNDLE_FONT = 11;
 /** 種類と長さの行の間隔 */
 const BUNDLE_LINE = BUNDLE_FONT * 1.25;
-
+/** 線の横の文字（種類・長さ）の色 */
+const WIRE_TEXT = '#334155';
+/** 管の円柱と文字の色（ケーブルの橙と見分ける青緑） */
+const PIPE_COLOR = '#0e7490';
+const PIPE_TEXT = '#155e75';
 /** 道筋（角の並び）を線分の並びにする */
 const segmentsOf = (route: Point[]) => route.slice(0, -1).map((q, k) => [q, route[k + 1]]);
 
@@ -344,11 +354,20 @@ export function Canvas(props: Props) {
     return out;
   };
 
-  const startBundleDrag = (e: RPointerEvent, name: string, part: 'oval' | 'label', orig: Point) => {
+  const startBundleDrag = (e: RPointerEvent, of: Grouping, name: string, part: 'oval' | 'label', orig: Point) => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    props.onSelect({ type: 'bundle', id: name });
-    dragRef.current = { t: 'bundle', name, part, start: toWorld(e), orig, moved: false };
+    props.onSelect({ type: of, id: name });
+    dragRef.current = { t: 'bundle', of, name, part, start: toWorld(e), orig, moved: false };
+    props.onDragStart();
+    capture(e);
+  };
+
+  const startWireLabelDrag = (e: RPointerEvent, wireId: string, orig: Point) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    props.onSelect({ type: 'wire', id: wireId });
+    dragRef.current = { t: 'wireLabel', wireId, start: toWorld(e), orig, moved: false };
     props.onDragStart();
     capture(e);
   };
@@ -382,9 +401,9 @@ export function Canvas(props: Props) {
       setDraft(null);
       return;
     }
-    if (tool.mode === 'place' && tool.item.kind === 'cable' && e.button === 0) {
+    if (tool.mode === 'place' && (tool.item.kind === 'cable' || tool.item.kind === 'conduit') && e.button === 0) {
       const p = toWorld(e);
-      dragRef.current = { t: 'cut', start: p, end: p, moved: false };
+      dragRef.current = { t: 'cut', of: tool.item.kind === 'cable' ? 'bundle' : 'conduit', start: p, end: p, moved: false };
       setCutMsg('');
       capture(e);
       return;
@@ -414,10 +433,15 @@ export function Canvas(props: Props) {
       setCut({ a: d.start, b: p });
       return;
     }
+    if (d.t === 'wireLabel') {
+      props.onReplace(updateItem(doc, 'wires', d.wireId, { labelOffset: { x: Math.round(d.orig.x + dx), y: Math.round(d.orig.y + dy) } }));
+      return;
+    }
     if (d.t === 'bundle') {
       const q = { x: d.orig.x + dx, y: d.orig.y + dy };
       const r = { x: Math.round(q.x), y: Math.round(q.y) };
-      props.onReplace(setBundleNote(doc, d.name, d.part === 'oval' ? { at: r } : { label: r }));
+      const patch = d.part === 'oval' ? { at: r } : { label: r };
+      props.onReplace(d.of === 'bundle' ? setBundleNote(doc, d.name, patch) : setConduitNote(doc, d.name, patch));
       return;
     }
     if (d.t === 'segment') {
@@ -499,14 +523,15 @@ export function Canvas(props: Props) {
     if (d.t === 'cut') {
       setCut(null);
       if (!d.moved) {
-        setCutMsg('ケーブルにする電線を、横切るようにドラッグします。');
+        setCutMsg(d.of === 'bundle' ? 'ケーブルにする電線を、横切るようにドラッグします。' : '管に通す電線を、横切るようにドラッグします。');
         return;
       }
-      const r = cutBundle(doc, crossedBy(d.start, d.end));
+      const hits = crossedBy(d.start, d.end);
+      const r = d.of === 'bundle' ? cutBundle(doc, hits) : cutConduit(doc, hits);
       setCutMsg(r.message ?? '');
       if (r.name) {
         props.onCommit(r.doc);
-        props.onSelect({ type: 'bundle', id: r.name });
+        props.onSelect({ type: d.of, id: r.name });
       }
       return;
     }
@@ -654,8 +679,9 @@ export function Canvas(props: Props) {
     return [...map.entries()];
   }, [doc.devices]);
 
-  // ケーブルの楕円。動かしたものはその所に置き、ほかは自動で置く（動かしたものを先に置き、自動のものはそれと重ならないようにする）
-  const ovals = useMemo(() => {
+  // ケーブルの楕円と管の円柱。動かしたものはその所に置き、ほかは自動で置く（動かしたものを先に置き、自動のものはそれと重ならないようにする）。
+  // 管は楕円のあとに、楕円と重ならないように置く
+  const { ovals, pipes } = useMemo(() => {
     const lines = new Map<string, Point[]>();
     for (const w of doc.wires) {
       const shape = wireShape(doc, w);
@@ -679,10 +705,29 @@ export function Canvas(props: Props) {
       placed.push(o);
       out.push({ name, o, note });
     }
-    return out;
+    const pipeLines = new Map<string, Point[][]>();
+    for (const w of doc.wires) {
+      const l = lines.get(w.id);
+      if (w.conduit && l) pipeLines.set(w.conduit, [...(pipeLines.get(w.conduit) ?? []), l]);
+    }
+    const pipeNotes = new Map(doc.conduits.map((n) => [n.name, n]));
+    const pipeOrder = [...pipeLines.keys()].sort((a, b) => Number(!!pipeNotes.get(b)?.at) - Number(!!pipeNotes.get(a)?.at));
+    const pipes: { name: string; o: Oval; pipe: Pipe; note?: BundleNote }[] = [];
+    for (const name of pipeOrder) {
+      const ls = pipeLines.get(name) as Point[][];
+      const note = pipeNotes.get(name);
+      const others = doc.wires.filter((w) => w.conduit !== name && lines.has(w.id)).map((w) => lines.get(w.id) as Point[]);
+      const o = note?.at ? ovalAt(ls, note.at) : autoOval(ls, { others, blocked, placed, extent: PIPE_HALF });
+      placed.push(o);
+      pipes.push({ name, o, pipe: pipeOf(o), note });
+    }
+    return { ovals: out, pipes };
   }, [doc]);
 
   const isSel = (type: string, id: string) => selection?.type === type && selection.id === id;
+  // 線の横の文字が避ける所：ケーブルの楕円と管の円柱（文字の大きさのぶん広めに）
+  const avoidShapes = [...ovals.map(({ o }) => ({ c: o.c, r: o.rx + 24 })), ...pipes.map(({ o }) => ({ c: o.c, r: o.rx + PIPE_HALF + 24 }))];
+  const cutColor = tool.mode === 'place' && tool.item.kind === 'conduit' ? PIPE_COLOR : BUNDLE_COLOR;
   const wireMode = tool.mode === 'wire';
   const viewBox = `${view.x} ${view.y} ${size.w / view.scale} ${size.h / view.scale}`;
   const draftFrom = draft ? epPos(doc, draft.from) : undefined;
@@ -698,6 +743,8 @@ export function Canvas(props: Props) {
     const b = selection?.type === 'bundle' ? selection.id : selWire?.w.bundle;
     return new Set(b ? doc.wires.filter((x) => x.bundle === b && x.id !== selWire?.w.id).map((x) => x.id) : []);
   })();
+  // 円柱を選んでいるときは、その管に通す電線全部
+  const pipeMates = new Set(selection?.type === 'conduit' ? doc.wires.filter((x) => x.conduit === selection.id).map((x) => x.id) : []);
 
   const wireStrokes = (w: Wire, d: string) => {
     const st = WIRE_STYLE[w.color];
@@ -926,6 +973,9 @@ export function Canvas(props: Props) {
               {mates.has(w.id) && (
                 <path className="ui" d={d} fill="none" stroke={BUNDLE_COLOR} strokeOpacity={0.28} strokeWidth={9} strokeLinejoin="round" />
               )}
+              {pipeMates.has(w.id) && (
+                <path className="ui" d={d} fill="none" stroke={PIPE_COLOR} strokeOpacity={0.28} strokeWidth={9} strokeLinejoin="round" />
+              )}
               {wireStrokes(w, d)}
               {props.showColorLabels && COLOR_LABEL[w.color] && (
                 <text x={mid.x + 4} y={mid.y - 4} fontSize={10} fontFamily={FONT} fill="#333" pointerEvents="none">
@@ -971,7 +1021,7 @@ export function Canvas(props: Props) {
             const lead = lab.anchor === 'start' ? { x: lab.p.x - 2, y: lab.p.y - BUNDLE_FONT * 0.35 + extra / 2 } : { x: lab.p.x, y: lab.p.y + extra + 2 };
             const press = (part: 'oval' | 'label', orig: Point) => (e: RPointerEvent) => {
               if (tool.mode === 'place') return; // 背景のクリックとして扱う
-              startBundleDrag(e, name, part, orig);
+              startBundleDrag(e, 'bundle', name, part, orig);
             };
             const hit = hitAttr({ type: 'bundle', id: name });
             return (
@@ -1013,15 +1063,117 @@ export function Canvas(props: Props) {
             );
           })}
 
-        {/* ケーブルの道具で引いている線と、横切っている電線（書き出しには入れない） */}
+        {/* 管の円柱（囲んだ電線を 1 本の管に通す）と、その横の種類・長さ。書き出しにも入れる */}
+        {props.showBundles &&
+          pipes.map(({ name, o, pipe, note }) => {
+            const rows = bundleLabel(note);
+            const text = rows.length > 0;
+            const extra = Math.max(0, rows.length - 1) * BUNDLE_LINE;
+            const lab = ovalLabel(o, note?.label, rows.length, BUNDLE_LINE);
+            const sel = isSel('conduit', name);
+            const rot = `rotate(${ovalAngle(o)} ${pipe.top.x} ${pipe.top.y})`;
+            const tw = Math.max(0, ...rows.map((r) => textWidth(r, BUNDLE_FONT))) * 1.15;
+            const tx = lab.anchor === 'start' ? lab.p.x : lab.p.x - tw / 2;
+            const frame = { x: tx - 2, y: lab.p.y - BUNDLE_FONT, width: tw + 4, height: BUNDLE_FONT * 1.35 + extra };
+            const away = !!note?.label && Math.hypot(note.label.x, note.label.y) > 1;
+            const lead = lab.anchor === 'start' ? { x: lab.p.x - 2, y: lab.p.y - BUNDLE_FONT * 0.35 + extra / 2 } : { x: lab.p.x, y: lab.p.y + extra + 2 };
+            const press = (part: 'oval' | 'label', orig: Point) => (e: RPointerEvent) => {
+              if (tool.mode === 'place') return; // 背景のクリックとして扱う
+              startBundleDrag(e, 'conduit', name, part, orig);
+            };
+            const hit = hitAttr({ type: 'conduit', id: name });
+            const outline = (
+              <>
+                <ellipse cx={pipe.top.x} cy={pipe.top.y} rx={o.rx} ry={o.ry} transform={rot} />
+                <path d={pipe.d} />
+              </>
+            );
+            return (
+              <g key={`conduit-${name}`} pointerEvents={wireMode ? 'none' : undefined}>
+                {sel && (
+                  <g className="ui" fill="none" stroke="rgba(37,99,235,0.45)" strokeWidth={4}>
+                    {outline}
+                  </g>
+                )}
+                <g fill="none" stroke={PIPE_COLOR} strokeWidth={1.6}>
+                  {outline}
+                </g>
+                {text && away && <line x1={lab.end.x} y1={lab.end.y} x2={lead.x} y2={lead.y} stroke={PIPE_COLOR} strokeWidth={1} />}
+                {text && (
+                  <text x={lab.p.x} y={lab.p.y} fontSize={BUNDLE_FONT} fontFamily={FONT} textAnchor={lab.anchor} fill={PIPE_TEXT} stroke="#fff" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
+                    {rows.map((r, i) => (
+                      <tspan key={i} x={lab.p.x} dy={i === 0 ? 0 : BUNDLE_LINE}>
+                        {r}
+                      </tspan>
+                    ))}
+                  </text>
+                )}
+                {text && sel && <rect className="ui" {...frame} rx={2} fill="rgba(37,99,235,0.08)" stroke="#2563eb" strokeWidth={0.8} />}
+                <g className="ui" data-hit={hit} fill="none" stroke="transparent" strokeWidth={7} onPointerDown={press('oval', note?.at ?? o.c)}>
+                  <title>管 {name}：ドラッグで電線に沿って動かす</title>
+                  {outline}
+                </g>
+                {text && (
+                  <rect className="ui" data-hit={hit} {...frame} fill="rgba(255,255,255,0.001)" onPointerDown={press('label', note?.label ?? { x: 0, y: 0 })}>
+                    <title>ドラッグで離して書く（円柱から線を引く）</title>
+                  </rect>
+                )}
+              </g>
+            );
+          })}
+
+        {/* 線の横の種類（指定したとき。例：IV1.6）と長さ。書き出しにも入れる */}
+        {props.showBundles &&
+          doc.wires.map((w) => {
+            const rows = wireLabel(w);
+            if (rows.length === 0) return null;
+            const shape = wireShape(doc, w);
+            if (!shape) return null;
+            const extra = Math.max(0, rows.length - 1) * BUNDLE_LINE;
+            const lab = lineLabel(shape.line, rows.length, BUNDLE_LINE, w.labelOffset, avoidShapes);
+            const tw = Math.max(0, ...rows.map((r) => textWidth(r, BUNDLE_FONT))) * 1.15;
+            const tx = lab.anchor === 'middle' ? lab.p.x - tw / 2 : lab.p.x - tw;
+            const frame = { x: tx - 2, y: lab.p.y - BUNDLE_FONT, width: tw + 4, height: BUNDLE_FONT * 1.35 + extra };
+            const away = !!w.labelOffset && Math.hypot(w.labelOffset.x, w.labelOffset.y) > 1;
+            // 引き出し線の先：下に書くときは 1 行目の上、左に書くときは行のまとまりの右の真ん中
+            const lead = lab.anchor === 'middle' ? { x: lab.p.x, y: frame.y } : { x: lab.p.x + 2, y: lab.p.y - BUNDLE_FONT * 0.35 + extra / 2 };
+            const sel = isSel('wire', w.id);
+            return (
+              <g key={`wl-${w.id}`} pointerEvents={wireMode ? 'none' : undefined}>
+                {away && <line x1={lab.end.x} y1={lab.end.y} x2={lead.x} y2={lead.y} stroke={WIRE_TEXT} strokeWidth={0.8} />}
+                <text x={lab.p.x} y={lab.p.y} fontSize={BUNDLE_FONT} fontFamily={FONT} textAnchor={lab.anchor} fill={WIRE_TEXT} stroke="#fff" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
+                  {rows.map((r, i) => (
+                    <tspan key={i} x={lab.p.x} dy={i === 0 ? 0 : BUNDLE_LINE}>
+                      {r}
+                    </tspan>
+                  ))}
+                </text>
+                {sel && <rect className="ui" {...frame} rx={2} fill="rgba(37,99,235,0.08)" stroke="#2563eb" strokeWidth={0.8} />}
+                <rect
+                  className="ui"
+                  data-hit={hitAttr({ type: 'wire', id: w.id })}
+                  {...frame}
+                  fill="rgba(255,255,255,0.001)"
+                  onPointerDown={(e) => {
+                    if (tool.mode === 'place') return; // 背景のクリックとして扱う
+                    startWireLabelDrag(e, w.id, w.labelOffset ?? { x: 0, y: 0 });
+                  }}
+                >
+                  <title>ドラッグで離して書く（線から引き出し線を引く）</title>
+                </rect>
+              </g>
+            );
+          })}
+
+        {/* ケーブル・管の道具で引いている線と、横切っている電線（書き出しには入れない） */}
         {cut && (
           <g className="ui" pointerEvents="none">
             {crossedBy(cut.a, cut.b).map(({ id }) => {
               const w = doc.wires.find((x) => x.id === id);
               const shape = w && wireShape(doc, w);
-              return shape ? <path key={id} d={shape.d} fill="none" stroke={BUNDLE_COLOR} strokeOpacity={0.35} strokeWidth={9} strokeLinejoin="round" /> : null;
+              return shape ? <path key={id} d={shape.d} fill="none" stroke={cutColor} strokeOpacity={0.35} strokeWidth={9} strokeLinejoin="round" /> : null;
             })}
-            <line x1={cut.a.x} y1={cut.a.y} x2={cut.b.x} y2={cut.b.y} stroke={BUNDLE_COLOR} strokeWidth={1.5} strokeDasharray="5 3" />
+            <line x1={cut.a.x} y1={cut.a.y} x2={cut.b.x} y2={cut.b.y} stroke={cutColor} strokeWidth={1.5} strokeDasharray="5 3" />
           </g>
         )}
 
@@ -1213,7 +1365,9 @@ export function Canvas(props: Props) {
               ? 'メモを書く場所をクリック'
               : tool.item.kind === 'cable'
                 ? cutMsg || '1 本のケーブルにする電線（同じ区間の 2〜3 本）を、横切るようにドラッグ。横切った所に楕円を描く。Esc で終わる'
-                : '置く場所をクリック'}
+                : tool.item.kind === 'conduit'
+                  ? cutMsg || '1 本の管に通す電線（同じ区間）を、横切るようにドラッグ。ケーブルの心線は丸ごと入れる。横切った所に円柱を描く。Esc で終わる'
+                  : '置く場所をクリック'}
           </span>
         )}
         {edit && <span className="hint">Enter で改行。Ctrl+Enter か図のほかの所をクリックで決定、Esc で取り消し。空にすると消える</span>}

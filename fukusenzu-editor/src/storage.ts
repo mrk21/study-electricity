@@ -2,7 +2,7 @@
 // ファイルは id で区別し、URL の ?doc=<id> でタブ（ウィンドウ）ごとに別のファイルを開く。
 
 import type { BundleNote, Doc } from './model/types.ts';
-import { WIRE_STYLES, emptyDoc, lookPatch } from './model/types.ts';
+import { WIRE_KINDS, WIRE_STYLES, emptyDoc, lookPatch } from './model/types.ts';
 import { DEVICE_DEFS, migrateDevice } from './model/devices.ts';
 import { migrateSubBlocks } from './model/substitute.ts';
 import { normalizeMixed } from './model/joinRule.ts';
@@ -32,11 +32,16 @@ export function normalizeDoc(raw: unknown): Doc | null {
   const wires = split.wires
     .filter((w) => [w.a, w.b].every((ep) => !ep || 'joint' in ep || known.has(ep.device)))
     // 知らない線の形は外す（直線になる）
-    .map(({ style, rounded, bundle, ...w }) => ({
+    .map(({ style, rounded, bundle, conduit, kind, length, labelOffset, ...w }) => ({
       ...w,
       ...lookPatch({ style: (WIRE_STYLES as readonly unknown[]).includes(style) ? style : undefined, rounded: rounded === true }),
-      // ケーブル分けの名前は、空でない文字だけ残す
+      // ケーブル分けと管の名前は、空でない文字だけ残す。電線の種類は知っているものだけ（前の版の JSON にはない）
       ...(typeof bundle === 'string' && bundle.trim() ? { bundle: bundle.trim() } : {}),
+      ...(typeof conduit === 'string' && conduit.trim() ? { conduit: conduit.trim() } : {}),
+      ...((WIRE_KINDS as readonly unknown[]).includes(kind) ? { kind } : {}),
+      // 線の横に書く長さと、文字をずらした量（前の版の JSON にはない）
+      ...(typeof length === 'string' && length.trim() ? { length } : {}),
+      ...(finitePoint(labelOffset) ? { labelOffset: { x: labelOffset.x, y: labelOffset.y } } : {}),
     }));
   return {
     ...base,
@@ -57,6 +62,8 @@ export function normalizeDoc(raw: unknown): Doc | null {
     ),
     // ケーブルの楕円の書き込みは前の版の JSON にはない。電線のないケーブルの分と、形のおかしいものは外す
     bundles: normalizeNotes(d.bundles, new Set(wires.map((w) => w.bundle).filter(Boolean) as string[])),
+    // 管の円柱の書き込みも同じ形（前の版の JSON にはない）
+    conduits: normalizeNotes(d.conduits, new Set(wires.map((w) => w.conduit).filter(Boolean) as string[])),
     reference: d.reference ?? [],
     links: Array.isArray(d.links) ? d.links.filter((s): s is string => typeof s === 'string') : [],
     conditions: d.conditions ?? '',

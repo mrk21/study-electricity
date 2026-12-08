@@ -1,6 +1,6 @@
 // 単線図のビュー（見るだけ）。複線図から作った単線図（model/singleLine.ts）を、試験の配線図に近い形で描く。
 // 記号は、令和 8 年度 技能試験 候補問題（K_R08K.pdf）の配線図に合わせた。そこに出てこない器具は、名前を書いた四角で描く。
-// 記号をクリックするとその器具やボックスを、線をクリックするとそのケーブル（楕円）か電線を選ぶ。
+// 記号をクリックするとその器具やボックスを、線をクリックするとその管（円柱）かケーブル（楕円）か電線を選ぶ。
 
 import type { ReactNode } from 'react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -487,10 +487,13 @@ export function SingleLineView({ doc, selection, onSelect }: Props) {
   const selBox = selection?.type === 'box' ? selection.id : undefined;
   const runSelected = (run: SLRun) =>
     (selection?.type === 'bundle' && run.cables.some((c) => c.bundle === selection.id)) ||
+    (selection?.type === 'conduit' && run.cables.some((c) => c.conduit === selection.id)) ||
     (selection?.type === 'wire' && run.wires.some((x) => x.id === selection.id));
   const pickRun = (run: SLRun) => {
+    const p = run.cables.find((c) => c.conduit)?.conduit;
     const b = run.cables.find((c) => c.bundle)?.bundle;
-    if (b) onSelect({ type: 'bundle', id: b });
+    if (p) onSelect({ type: 'conduit', id: p });
+    else if (b) onSelect({ type: 'bundle', id: b });
     else if (run.wires[0]) onSelect({ type: 'wire', id: run.wires[0].id });
   };
 
@@ -657,8 +660,9 @@ export function SingleLineView({ doc, selection, onSelect }: Props) {
         <div className="circuit-notes">
           <div className="muted">
             複線図の電線から作った単線図です（見るだけ）。線に書くケーブルの種類と長さは、ケーブルの楕円に書いたもの、なければ「問題」タブの単線図のケーブルの表から取ります。
+            管の円柱で囲んだ電線は「IV1.6×3(E19)」のように、中身のあとに括弧で管を書きます。
             {guessed && ' 灰色の種類は、どちらにも書いていないので、電線の本数と太さから推定したものです。'}
-            記号をクリックするとその器具を、線をクリックするとそのケーブルを選びます。
+            記号をクリックするとその器具を、線をクリックするとその管かケーブルを選びます。
           </div>
           {problems.map((r) => (
             <div key={r.key} className="ng">

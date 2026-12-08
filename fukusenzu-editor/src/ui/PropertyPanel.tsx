@@ -1,12 +1,27 @@
 import { useEffect, useState } from 'react';
-import type { Box, BoxKind, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireSize, WireStyle } from '../model/types.ts';
+import type { Box, BoxKind, BreakerPoles, Device, Doc, JoinMethod, LightFixture, MixedRule, OutletEarth, OutletRating, PilotMode, Rotation, SleeveMark, SleeveSize, WireColor, WireKind, WireSize, WireStyle } from '../model/types.ts';
 import { SUBSTITUTABLE } from '../model/substitute.ts';
-import { COLOR_NAMES, LIGHT_FIXTURES, MEMO_SIZE, MEMO_SIZES, WIRE_COLORS, WIRE_SIZES, lookPatch } from '../model/types.ts';
+import { COLOR_NAMES, LIGHT_FIXTURES, MEMO_SIZE, MEMO_SIZES, WIRE_COLORS, WIRE_KINDS, WIRE_KIND_NAMES, WIRE_SIZES, lookPatch } from '../model/types.ts';
 import { DEVICE_DEFS, LIGHT_FIXTURE_NAMES, blockTerminalNames, hasPoles, lightFixture, terminalDefs } from '../model/devices.ts';
 import { describeSizes } from '../model/sleeve.ts';
 import { applyBoxRule, expectedMethod, METHOD_NAME, otherMethod, ruleText } from '../model/joinRule.ts';
-import { bundleCableOf, endpointName, sectionName, sectionOf, wireName } from '../model/check.ts';
+import { bundleCableOf, endpointName, hasPipe, normSpec, pipePart, sectionCables, sectionName, sectionOf, wireName } from '../model/check.ts';
 import { COMMON_CABLE_SPECS, bundleChoices, bundleInfos, bundleSummary, nextBundleName, setBundleNote, setWireBundle } from '../model/bundle.ts';
+import {
+  CONDUIT_PRESETS,
+  COMMON_CONDUIT_SPECS,
+  conduitChoices,
+  conduitInfos,
+  conduitKindName,
+  conduitSummary,
+  insulatedLabel,
+  nextConduitName,
+  replacePipe,
+  setConduitNote,
+  setWireConduit,
+  withCableMates,
+} from '../model/conduit.ts';
+import { buildSingleLine, runLabel } from '../model/singleLine.ts';
 import type { Selection } from '../editor/editorTypes.ts';
 
 const BOX_NAMES: Record<BoxKind, string> = { joint: 'ジョイントボックス', outlet: 'アウトレットボックス', pull: 'プルボックス' };
@@ -402,6 +417,22 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
     const mine = w.bundle ? infos.get(w.bundle) : undefined;
     const mates = mine ? mine.wires.filter((x) => x.id !== w.id) : [];
     const colorsOf = (name: string) => (infos.get(name)?.wires ?? []).map((x) => COLOR_NAMES[x.color]).join('・');
+    // 種類：ケーブルの心線は、ケーブルで決まるので指定しない（指定してあれば外せるようにだけする）
+    const setKind = (kind: WireKind | undefined) =>
+      onCommit({ ...doc, wires: doc.wires.map((x) => (x.id !== w.id ? x : kind ? { ...x, kind } : (({ kind: _k, ...rest }) => rest)(x))) });
+    // 長さ：空なら消す
+    const setLength = (length: string) =>
+      onCommit({ ...doc, wires: doc.wires.map((x) => (x.id !== w.id ? x : length.trim() ? { ...x, length } : (({ length: _l, ...rest }) => rest)(x))) });
+    // 管：同じ区間の管だけを選べる。ケーブルの心線なら、そのケーブルの電線全部を一緒に入れる
+    const pipeInfos = new Map(conduitInfos(doc).map((c) => [c.name, c]));
+    const pipeChoices = conduitChoices(doc, w);
+    const freshPipe = nextConduitName(doc);
+    const myPipe = w.conduit ? pipeInfos.get(w.conduit) : undefined;
+    const cableMates = withCableMates(doc, w).filter((x) => x.id !== w.id);
+    const pipeText = (name: string) => {
+      const c = pipeInfos.get(name);
+      return [c?.note?.spec, `${c?.wires.length ?? 0} 本`].filter(Boolean).join('、');
+    };
     return (
       <div className="panel-body">
         <h4>電線</h4>
@@ -446,7 +477,53 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
             ? '渡り線やボックスの中の電線は、ケーブルに入れません。'
             : mine
               ? `ケーブル ${mine.name}：${bundleSummary(doc, mine)}。${mates.length > 0 ? `一緒に通す電線：${mates.map((x) => wireName(doc, x)).join('、')}` : 'ほかの電線はまだ入っていません。'}`
-              : '施工で、どの電線を 1 本のケーブルに通すか。同じケーブルの電線を図の楕円で囲みます（「問題」タブの「自動で分ける」でまとめて分けられます）。'}
+              : w.conduit
+                ? `ケーブルに入れずに管 ${w.conduit} に通す、1 本ずつの絶縁電線です。`
+                : '施工で、どの電線を 1 本のケーブルに通すか。同じケーブルの電線を図の楕円で囲みます（「問題」タブの「自動で分ける」でまとめて分けられます）。'}
+        </p>
+        <label>
+          種類
+          <select value={w.kind ?? ''} disabled={!!w.bundle && !w.kind} onChange={(e) => setKind((e.target.value || undefined) as WireKind | undefined)}>
+            <option value="">指定しない</option>
+            {WIRE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {WIRE_KIND_NAMES[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          長さ
+          <input value={w.length ?? ''} placeholder="例：150mm" onChange={(e) => setLength(e.target.value)} />
+        </label>
+        <p className="small muted">
+          種類（指定したとき。例：{`IV${w.size}`}）と長さは、線の横に書きます（空なら書きません）。文字をドラッグすると離して書き、線から引き出し線を引きます。長さは書くだけで、チェックしません。
+        </p>
+        {w.labelOffset && (
+          <button type="button" onClick={() => onCommit({ ...doc, wires: doc.wires.map((x) => (x.id !== w.id ? x : (({ labelOffset: _o, ...rest }) => rest)(x))) })}>
+            文字を自動の位置に戻す
+          </button>
+        )}
+        <label>
+          管
+          <select value={w.conduit ?? ''} disabled={local && !w.conduit} onChange={(e) => onCommit(setWireConduit(doc, w.id, e.target.value || undefined))}>
+            <option value="">通さない</option>
+            {w.conduit && !pipeChoices.includes(w.conduit) && <option value={w.conduit}>{w.conduit}（別の区間）</option>}
+            {pipeChoices.map((n) => (
+              <option key={n} value={n}>
+                {n}（{pipeText(n)}）
+              </option>
+            ))}
+            {!local && <option value={freshPipe}>新しい管（{freshPipe}）</option>}
+          </select>
+        </label>
+        <p className="small muted">
+          {w.bundle
+            ? `ケーブルの心線の種類は、ケーブル ${w.bundle} の種類で決まります。${cableMates.length > 0 ? `管はケーブルごと（心線 ${cableMates.length + 1} 本一緒に）通します。` : ''}`
+            : local
+              ? '渡り線やボックスの中の電線は、管に入れません。'
+              : '種類は、ケーブルに入れずに 1 本ずつ使う絶縁電線のとき（管に通す IV 線など）に指定します。指定しなくても、管に通した電線は単線図で IV と推定します。'}
+          {myPipe && ` 管 ${myPipe.name}：${conduitSummary(doc, myPipe)}。`}
         </p>
         <div className="row wrap">
           <label>
@@ -541,6 +618,87 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
         </button>
         <button type="button" className="danger" onClick={onDelete}>
           ケーブル分けを解く（電線は残す）
+        </button>
+      </div>
+    );
+  }
+
+  if (selection.type === 'conduit') {
+    const info = conduitInfos(doc).find((c) => c.name === selection.id);
+    if (!info) return null;
+    const note = info.note ?? { name: info.name };
+    // 単線図の表で、この区間の管（IV1.6×3(E19) の E19 など）
+    const fromTable = info.section ? sectionCables(doc, info.section).find((c) => hasPipe(c.spec)) : undefined;
+    const tablePipe = fromTable ? pipePart(fromTable.spec) : undefined;
+    const set = (patch: Parameters<typeof setConduitNote>[2]) => onCommit(setConduitNote(doc, info.name, patch));
+    const kindName = note.spec ? conduitKindName(note.spec) : undefined;
+    const run = buildSingleLine(doc).runs.find((r) => r.cables.some((c) => c.conduit === info.name));
+    const single = run && runLabel({ ...run, cables: run.cables.filter((c) => c.conduit === info.name) }).spec.map((p) => p.text).join('');
+    return (
+      <div className="panel-body">
+        <h4>管 {info.name}（円柱）</h4>
+        <p className="small">{info.section ? sectionName(doc, info.section) : '区間が 1 つに決まりません'}</p>
+        <ul className="small bundle-list">
+          {info.cables.map((b) => (
+            <li key={`b-${b}`}>
+              ケーブル {b}（{doc.bundles.find((n) => n.name === b)?.spec ?? bundleInfos(doc).find((x) => x.name === b)?.cable?.spec ?? '種類は未定'}）
+            </li>
+          ))}
+          {info.loose.map((x) => (
+            <li key={x.id}>
+              {insulatedLabel([x], x.kind ? x.kind : '絶縁電線 ')} {wireName(doc, x)}
+            </li>
+          ))}
+        </ul>
+        <label>
+          種類
+          <input list="conduit-specs" value={note.spec ?? ''} placeholder={tablePipe ? `単線図：${tablePipe}` : '例：E19、PF16'} onChange={(e) => set({ spec: e.target.value })} />
+        </label>
+        <datalist id="conduit-specs">
+          {[...new Set([...(tablePipe ? [tablePipe] : []), ...COMMON_CONDUIT_SPECS])].map((x) => (
+            <option key={x} value={x} />
+          ))}
+        </datalist>
+        {tablePipe && !note.spec && (
+          <button type="button" onClick={() => set({ spec: tablePipe })}>
+            単線図の管（{tablePipe}）を書く
+          </button>
+        )}
+        {/* よく使う管はボタンで選ぶ（入力欄の候補は、書いてある文字に合うものに絞られて、ほかの管が出ないため） */}
+        <div className="pipe-presets small">
+          {CONDUIT_PRESETS.map((g) => (
+            <div key={g.group} className="row wrap">
+              <span className="muted">{g.group}</span>
+              {g.specs.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  className={`small-btn ${note.spec && normSpec(pipePart(note.spec)) === normSpec(x) ? 'active' : ''}`}
+                  onClick={() => set({ spec: replacePipe(note.spec, x) })}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        {kindName && <p className="small">{kindName}</p>}
+        <label>
+          長さ
+          <input value={note.length ?? ''} placeholder="例：120mm" onChange={(e) => set({ length: e.target.value })} />
+        </label>
+        {single && <p className="small">単線図：{single}</p>}
+        <p className="small muted">
+          種類と長さは円柱の横に書きます（空なら書きません）。種類は管だけ（E19）でも、中身ごと（IV1.6×3(E19)）でも書けます。単線図の表と比べ、単線図の線には「中身(管)」と書きます。
+          長さは管そのものの長さ（材料の管の長さ）なので、単線図の線の長さには使いません。線の長さは、中の電線（またはケーブルの楕円）に書きます。
+          ケーブルに入れずに管に入れた電線は 1 本ずつの絶縁電線（IV など）、ケーブルは丸ごと管に通します。
+        </p>
+        <p className="small muted">円柱をドラッグすると電線に沿って動きます。文字をドラッグすると離して書き、円柱から線を引きます。</p>
+        <button type="button" disabled={!note.at && !note.label} onClick={() => set({ at: undefined, label: undefined })}>
+          円柱と文字を自動の位置に戻す
+        </button>
+        <button type="button" className="danger" onClick={onDelete}>
+          管をなくす（電線は残す）
         </button>
       </div>
     );

@@ -4,12 +4,12 @@
 import type { Selection } from './editorTypes.ts';
 
 /** クリックで選べて、ほかのものと重なることがあるもの。ボックスと施工省略の枠は、空いた所をクリックすれば選べるので数えない */
-export type Hit = { type: 'wire' | 'device' | 'joint' | 'memo' | 'bundle'; id: string };
+export type Hit = { type: 'wire' | 'device' | 'joint' | 'memo' | 'bundle' | 'conduit'; id: string };
 
 /** SVG の要素に付ける印（data-hit）の値 */
 export const hitAttr = (h: { type: string; id: string }) => `${h.type}:${h.id}`;
 
-const TYPES = new Set<string>(['wire', 'device', 'joint', 'memo', 'bundle']);
+const TYPES = new Set<string>(['wire', 'device', 'joint', 'memo', 'bundle', 'conduit']);
 
 /** 要素の最小限の形（テストでは DOM なしで渡せるように） */
 interface ElementLike {
