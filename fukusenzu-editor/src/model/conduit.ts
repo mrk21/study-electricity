@@ -7,7 +7,7 @@
 
 import type { BundleNote, Doc, Wire } from './types.ts';
 import { COLOR_NAMES } from './types.ts';
-import { bundlesOf, conduitsOf, pipePart, sectionName, sectionOf } from './check.ts';
+import { bundlesOf, conduitsOf, pipePart, sameFrameHint, sectionName, sectionOf } from './check.ts';
 
 export { pipePart };
 import type { CutResult } from './bundle.ts';
@@ -179,7 +179,10 @@ export function cutConduit(doc: Doc, hits: { id: string; p: { x: number; y: numb
   const all = doc.wires.filter((w) => ids.has(w.id));
   const keys = [...new Set(all.map((w) => sectionOf(doc, w) ?? '?'))];
   if (keys.length > 1) {
-    return { doc, message: `別の区間の電線をまたいでいます（${keys.map((k) => (k === '?' ? '渡り線など' : sectionName(doc, k))).join('、')}）。1 本の管は 2 か所の間だけを通ります。` };
+    return {
+      doc,
+      message: `別の区間の電線をまたいでいます（${keys.map((k) => (k === '?' ? '渡り線など' : sectionName(doc, k))).join('、')}）。1 本の管は 2 か所の間だけを通ります。${sameFrameHint(doc, keys.filter((k) => k !== '?'))}`,
+    };
   }
   const pts = hits.filter((h) => through.some((w) => w.id === h.id)).map((h) => h.p);
   const at = { x: Math.round(pts.reduce((s, p) => s + p.x, 0) / pts.length), y: Math.round(pts.reduce((s, p) => s + p.y, 0) / pts.length) };

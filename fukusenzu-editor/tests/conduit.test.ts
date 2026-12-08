@@ -202,3 +202,17 @@ test('線の横の文字：1 行目に種類（指定したとき。IV1.6 など
   const bundled = autoBundle({ ...s, wires: s.wires.map((x) => (AB.includes(x.id) ? { ...x, length: '150mm' } : x)) }).doc;
   assert.equal(runLabel(buildSingleLine(bundled).runs.find((r) => r.key === 'A|B')!).length, '150mm');
 });
+
+test('別の区間をまたいだとき、片方の端が同じボックスで、もう片方がどれも取付枠に付けられる器具なら、同じ取付枠にする案内を出す', async () => {
+  const { sameFrameHint } = await import('../src/model/check.ts');
+  const s = sampleNo1();
+  // S1 の 3 個のスイッチをばらばらにした図：A–Hイ と A–ロ は、同じ取付枠にすれば 1 つの区間
+  const loose: Doc = { ...s, devices: s.devices.map(({ group: _g, ...d }) => d) };
+  assert.match(sameFrameHint(loose, ['A|swi', 'A|swro']), /スイッチボックス/);
+  // もう片方がボックス（B）や照明（引掛シーリング）なら出さない。片方の端が同じでなくても出さない
+  assert.equal(sameFrameHint(s, ['A|B', 'A|ci']), '');
+  assert.equal(sameFrameHint(loose, ['A|swi', 'B|swro']), '');
+  assert.equal(sameFrameHint(s, ['A|B']), '');
+  const r = cutConduit(s, [...across(['w5']), { id: 'w3', p: { x: 0, y: 0 } }]);
+  assert.doesNotMatch(r.message ?? '', /取付枠/);
+});

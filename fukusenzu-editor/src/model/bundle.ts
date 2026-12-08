@@ -5,7 +5,7 @@
 import type { BundleNote, Doc, Wire, WireColor } from './types.ts';
 import { COLOR_NAMES } from './types.ts';
 import type { SectionCable } from './check.ts';
-import { bundleCableOf, bundlesOf, colorDiff, isInsulatedSpec, sectionCables, sectionName, sectionOf } from './check.ts';
+import { bundleCableOf, bundlesOf, colorDiff, isInsulatedSpec, sameFrameHint, sectionCables, sectionName, sectionOf } from './check.ts';
 
 /** ケーブルの種類の候補（入力欄の候補） */
 export const COMMON_CABLE_SPECS = [
@@ -135,7 +135,7 @@ export function cutBundle(doc: Doc, hits: { id: string; p: { x: number; y: numbe
   }
   const keys = [...new Set(through.map((w) => sectionOf(doc, w) as string))];
   if (keys.length > 1) {
-    return { doc, message: `別の区間の電線をまたいでいます（${keys.map((k) => sectionName(doc, k)).join('、')}）。1 本のケーブルは 2 か所の間だけを通ります。` };
+    return { doc, message: `別の区間の電線をまたいでいます（${keys.map((k) => sectionName(doc, k)).join('、')}）。1 本のケーブルは 2 か所の間だけを通ります。${sameFrameHint(doc, keys)}` };
   }
   const pts = hits.filter((h) => through.some((w) => w.id === h.id)).map((h) => h.p);
   const at = { x: Math.round(pts.reduce((s, p) => s + p.x, 0) / pts.length), y: Math.round(pts.reduce((s, p) => s + p.y, 0) / pts.length) };

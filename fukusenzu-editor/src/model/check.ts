@@ -7,7 +7,7 @@
 import type { Device, Doc, Endpoint, Joint, Wire, WireColor, WireSize } from './types.ts';
 import { COLOR_NAMES, epKey, isJointEp } from './types.ts';
 import type { SimSpec, SwitchState } from './devices.ts';
-import { hasTerminal, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
+import { DEVICE_DEFS, hasTerminal, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
 import { expandSubstitutes } from './substitute.ts';
 import { describeSizes, recommendSleeve } from './sleeve.ts';
 import { expectedMethod, METHOD_NAME, ruleText, touchesSource } from './joinRule.ts';
@@ -143,6 +143,31 @@ export function sectionOf(doc: Doc, w: Wire): string | undefined {
   const pa = placeOf(doc, w.a);
   const pb = placeOf(doc, w.b);
   return pa === pb ? undefined : [pa, pb].sort().join('|');
+}
+
+/** 取付枠（スイッチボックス）に付けられる器具か。プロパティの「スイッチボックス」が出る器具と同じ */
+export function canShareFrame(d: Device): boolean {
+  const cat = DEVICE_DEFS[d.kind]?.category;
+  return cat === 'スイッチ' || cat === 'コンセント' || d.kind === 'remoteSwitch' || d.kind === 'pilot' || !!d.group;
+}
+
+/**
+ * 区間がいくつかに分かれていて、どれも片方の端が同じ場所（ボックスなど）で、もう片方がどれも取付枠に付けられる器具
+ * （か、もうあるスイッチボックス）のとき、同じ取付枠にすれば 1 つの区間になることの案内。そうでなければ空
+ */
+export function sameFrameHint(doc: Doc, keys: string[]): string {
+  if (keys.length < 2) return '';
+  const ends = keys.map((k) => k.split('|'));
+  const common = ends[0].find((p) => ends.every((e) => e.includes(p)));
+  if (!common) return '';
+  const others = ends.map((e) => e.find((p) => p !== common) ?? common);
+  const ok = others.every((p) => {
+    if (p.startsWith('g:')) return true;
+    const d = doc.devices.find((x) => x.id === p);
+    return !!d && canShareFrame(d);
+  });
+  if (!ok) return '';
+  return '器具が同じ取付枠（スイッチボックス）に付くなら、それぞれの器具のプロパティの「スイッチボックス」に同じ名前（例：S1）を入れると、1 つの区間になります。';
 }
 
 export function sectionName(doc: Doc, key: string): string {
