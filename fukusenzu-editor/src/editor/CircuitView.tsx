@@ -116,12 +116,19 @@ function PrimView({ prim: p, selected, onClick }: { prim: Prim; selected: boolea
       );
     case 'sym':
       return (
-        <g {...clickable} stroke={ink} strokeWidth={selected ? 2.2 : 1.6} fill="none">
+        <g {...clickable} stroke={ink} strokeWidth={selected ? 2.2 : 1.6} fill="none" transform={orientOf(p)}>
           {onClick && <rect x={p.x - 16} y={p.y - 16} width={32} height={32 + (p.dy ?? 0)} fill="transparent" stroke="none" transform={hitShift(p)} />}
           <Symbol prim={p} ink={ink} />
         </g>
       );
   }
+}
+
+/** 縦の線に入れる記号（接点、3 路、4 路、四角）は、横向きの形を回す：横の x が縦（orient の向き）、横の y が右になる */
+const TURNS = new Set(['contact', 'spdt', 'four', 'box']);
+function orientOf(p: Extract<Prim, { p: 'sym' }>): string | undefined {
+  if (!p.orient || !TURNS.has(p.kind)) return undefined;
+  return `translate(${p.x} ${p.y}) matrix(0 ${p.orient} 1 0 0 0) translate(${-p.x} ${-p.y})`;
 }
 
 /** 3 路スイッチは共通の端子から片側に広がるので、クリックの範囲もそちらへずらす */
@@ -210,11 +217,16 @@ function Symbol({ prim: p, ink }: { prim: Extract<Prim, { p: 'sym' }>; ink: stri
           </text>
         </>
       );
-    case 'source':
+    case 'terminal':
+      // 電源の端子（筆記試験の図の ○）
+      return <circle cx={x} cy={y} r={3} fill="#fff" />;
+    case 'ground':
       return (
         <>
-          <circle cx={x} cy={y} r={14} fill="#fff" />
-          <path d={`M ${x - 8} ${y} Q ${x - 4} ${y - 8} ${x} ${y} Q ${x + 4} ${y + 8} ${x + 8} ${y}`} />
+          <line x1={x} y1={y} x2={x} y2={y + 9} />
+          <line x1={x - 7} y1={y + 9} x2={x + 7} y2={y + 9} />
+          <line x1={x - 4.5} y1={y + 12} x2={x + 4.5} y2={y + 12} />
+          <line x1={x - 2} y1={y + 15} x2={x + 2} y2={y + 15} />
         </>
       );
   }

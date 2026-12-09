@@ -173,10 +173,10 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
           <label>
             極と素子（なくなる端子の電線は消える）
             <select value={d.poles ?? '2P1E'} onChange={(e) => onCommit(setBreakerPoles(doc, d.id, e.target.value as BreakerPoles))}>
-              <option value="2P1E">2P1E（単相 100V：N・L）</option>
-              <option value="2P2E">2P2E（単相 200V：L1・L2）</option>
-              <option value="3P2E">3P2E（単相 3 線 100/200V：L1・N・L2。単線図の「3P」）</option>
-              <option value="3P3E">3P3E（三相 200V：R・S・T）</option>
+              <option value="2P1E">2P1E（1φ2W 100V：N・L）</option>
+              <option value="2P2E">2P2E（1φ2W 200V：L1・L2）</option>
+              <option value="3P2E">3P2E（1φ3W 100/200V：L1・N・L2。単線図の「3P」）</option>
+              <option value="3P3E">3P3E（3φ3W 200V：R・S・T）</option>
             </select>
           </label>
         )}
@@ -184,10 +184,10 @@ export function PropertyPanel({ doc, selection, onCommit, onDelete, onRotate }: 
           <label>
             線式（なくなる端子の電線は消える）
             <select value={d.poles ?? '2P1E'} onChange={(e) => onCommit(setBreakerPoles(doc, d.id, e.target.value as BreakerPoles))}>
-              <option value="2P1E">単相 2 線 100V（N・L）</option>
-              <option value="2P2E">単相 2 線 200V（L1・L2）</option>
-              <option value="3P2E">単相 3 線 100/200V（L1・N・L2）</option>
-              <option value="3P3E">三相 3 線 200V（R・S・T）</option>
+              <option value="2P1E">1φ2W 100V（N・L）</option>
+              <option value="2P2E">1φ2W 200V（L1・L2）</option>
+              <option value="3P2E">1φ3W 100/200V（L1・N・L2）</option>
+              <option value="3P3E">3φ3W 200V（R・S・T）</option>
             </select>
           </label>
         )}

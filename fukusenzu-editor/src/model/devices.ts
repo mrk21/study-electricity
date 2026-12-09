@@ -86,7 +86,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
   },
   source200: {
     kind: 'source200',
-    name: '電源 1φ 200V',
+    name: '電源 1φ2W 200V',
     short: '電源200V',
     category: '電源',
     w: 80,
@@ -141,7 +141,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     terminals: [],
     sim: { type: 'through' },
     ownLabels: true,
-    desc: '単線図の Wh（電力量計）。遮断器と同じく、左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ線どうしがつながる。poles で線式を選ぶ：2P1E（単相 2 線 100V：N・L）、2P2E（単相 2 線 200V：L1・L2）、3P2E（単相 3 線：L1・N・L2）、3P3E（三相 3 線：R・S・T）',
+    desc: '単線図の Wh（電力量計）。遮断器と同じく、左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ線どうしがつながる。poles で線式を選ぶ：2P1E（1φ2W 100V：N・L）、2P2E（1φ2W 200V：L1・L2）、3P2E（1φ3W 100/200V：L1・N・L2）、3P3E（3φ3W 200V：R・S・T）',
   },
   // 遮断器：電源側（_in）と負荷側（_out）に端子があり、中で極ごとにつながる。端子は poles で決まる（breakerTerminals）。
   // 試験で端子台で代用するとき（R8 上期 No.4、No.5）は substitute を付ける（substitute.ts）。
@@ -155,7 +155,7 @@ export const DEVICE_DEFS: Record<DeviceKind, DeviceDef> = {
     terminals: [],
     sim: { type: 'through' },
     ownLabels: true,
-    desc: '単線図の B。左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ極どうしがつながる。poles で極を選ぶ：2P1E（100V、極 N・L）、2P2E（単相 200V、極 L1・L2）、3P2E（単相 3 線 100/200V の主幹など、極 L1・N・L2。単線図では「3P」）、3P3E（三相 200V、極 R・S・T）。N は接地側（白、施工条件「記号 N の端子に白」）',
+    desc: '単線図の B。左が電源側（端子名の末尾 _in）、右が負荷側（_out）で、中で同じ極どうしがつながる。poles で極を選ぶ：2P1E（1φ2W 100V、極 N・L）、2P2E（1φ2W 200V、極 L1・L2）、3P2E（1φ3W 100/200V の主幹など、極 L1・N・L2。単線図では「3P」）、3P3E（3φ3W 200V、極 R・S・T）。N は接地側（白、施工条件「記号 N の端子に白」）',
   },
   elcb: {
     kind: 'elcb',

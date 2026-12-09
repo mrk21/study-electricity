@@ -46,6 +46,11 @@ export const OUTLET_EARTHS = ['none', 'E', 'ET', 'EET'] as const;
 export type OutletEarth = (typeof OUTLET_EARTHS)[number];
 
 export type BreakerPoles = (typeof BREAKER_POLES)[number];
+/**
+ * 極と素子の数に合う電源の相線式と電圧。書き方は技能試験の配線図の「電源 1φ2W 100V」「電源 3φ3W 200V」（R8 上期 No.4）、
+ * 筆記試験の分電盤の「1φ3W 100/200V」と同じ。2P2E の 200V は単相 3 線の外側の 2 本（対地電圧 100V）
+ */
+export const POLES_SYSTEM: Record<BreakerPoles, string> = { '2P1E': '1φ2W 100V', '2P2E': '1φ2W 200V', '3P2E': '1φ3W 100/200V', '3P3E': '3φ3W 200V' };
 
 export const WIRE_COLORS = ['black', 'white', 'red', 'green', 'any'] as const;
 export type WireColor = (typeof WIRE_COLORS)[number];
@@ -111,7 +116,7 @@ export interface Device {
   fixture?: LightFixture;
   /** 汎用の端子台だけ：端子の名前 */
   terminals?: string[];
-  /** 遮断器と電力量計だけ：極と素子の数（2P1E＝100V、2P2E＝単相 200V、3P2E＝単相 3 線 100/200V、3P3E＝三相 200V）。電力量計は相と線式だけを表す */
+  /** 遮断器と電力量計だけ：極と素子の数（2P1E＝1φ2W 100V、2P2E＝1φ2W 200V、3P2E＝1φ3W 100/200V、3P3E＝3φ3W 200V）。電力量計は相と線式だけを表す */
   poles?: BreakerPoles;
   /** 埋込コンセントだけ：定格（既定 15A125V）、接地（既定 none）、口数（既定 1） */
   rating?: OutletRating;

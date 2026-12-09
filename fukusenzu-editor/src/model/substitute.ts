@@ -6,7 +6,7 @@
 //  - 接地極（接地端子 ET）、タイムスイッチ、自動点滅器、リモコンリレー（主回路側）、電動機：同じ端子の器具
 
 import type { BreakerPoles, Device, DeviceKind, Doc, Endpoint, Wire, WireColor } from './types.ts';
-import { isJointEp } from './types.ts';
+import { POLES_SYSTEM, isJointEp } from './types.ts';
 
 /** 端子台で代用できる器具 */
 export const SUBSTITUTABLE: DeviceKind[] = ['breaker', 'elcb', 'ground', 'timeSwitch', 'autoBlink', 'remoteRelay', 'motor'];
@@ -36,7 +36,7 @@ const defaultPoles = (d: Pick<Device, 'kind' | 'poles'>): BreakerPoles => d.pole
 
 /** 代用の端子台の左に書く名前 */
 export function substituteTitle(d: Pick<Device, 'kind' | 'poles' | 'label'>): string {
-  const volt = (p: BreakerPoles) => (p === '3P3E' ? '3φ200V' : p === '3P2E' ? '100/200V' : p === '2P2E' ? '200V' : '100V');
+  const volt = (p: BreakerPoles) => POLES_SYSTEM[p];
   const withLabel = (s: string) => (d.label ? `${s} ${d.label}` : s);
   switch (d.kind) {
     case 'breaker':

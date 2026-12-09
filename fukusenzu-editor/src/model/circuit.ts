@@ -1,8 +1,9 @@
-// 複線図のつながりから、電気回路図（はしご形）の組み立てを求める。複線図は変えない。見るためだけの図。
-// 単相の電源は、非接地側（100V の L）を左の縦線、接地側（N）を右の縦線にして、その間にスイッチと負荷を横に並べる。
-// 左の縦線からスイッチの接点をたどって木の形にし、負荷は右の縦線へつなぐ。木の形にならないものは「入れられなかった器具」にする。
-// 三相の電源は、R・S・T の横線に負荷をつなぐだけ（三相の負荷は電動機くらいなので）。
-// 単相 3 線の電源は、L1–N（100V）、L2–N（100V）、L1–L2（200V）の 3 つの単相に分けて描く（何もつながっていない組は描かない）。
+// 複線図のつながりから、電気回路図の組み立てを求める。複線図は変えない。見るためだけの図。描き方は circuitLayout.ts。
+// 単相の電源は、非接地側（100V の L）と接地側（N）の 2 本の線の組（Section）にする。
+// 非接地側の線からスイッチの接点をたどって木の形にし、負荷は接地側の線へつなぐ。木の形にならないものは「入れられなかった器具」にする。
+// 三相の電源は、R・S・T の線に負荷をつなぐだけ（三相の負荷は電動機くらいなので）。
+// 単相 3 線の電源は、L1–N（100V）、L2–N（100V）、L1–L2（200V）の 3 つの組に分ける（何もつながっていない組は入れない）。
+// 図では、同じ電源の組を 1 つの図にまとめる（L1・N・L2 の 3 本の線）。
 
 import type { Device, DeviceKind, Doc } from './types.ts';
 import { isJointEp } from './types.ts';
@@ -50,24 +51,40 @@ export interface Branch {
   child: CNode;
 }
 
-/** 電気的に同じ 1 点（ネット）。loads：ここから右の縦線（接地側）へつながる負荷 */
+/** 電気的に同じ 1 点（ネット）。loads：ここから接地側の線へつながる負荷 */
 export interface CNode {
   net: string;
   branches: Branch[];
   loads: (Load | Contact)[];
 }
 
+/** 電源の書き方。title は図の左に書く行（「1φ2W 100V」「電源」）。lines は線の名前（図の上から） */
+export interface SourceInfo {
+  device: string;
+  name: string;
+  title: string[];
+  lines: string[];
+}
+
+/** 電源につながる遮断器。lines は遮断器が入る線（SourceInfo.lines の名前） */
+export interface BreakerInfo {
+  device: string;
+  name: string;
+  lines: string[];
+}
+
 export interface Section {
-  source: { device: string; name: string; hot: string; ret: string };
-  breakers: { device: string; name: string }[];
+  /** hot：非接地側の線、ret：接地側の線（200V は L1・L2） */
+  source: SourceInfo & { hot: string; ret: string };
+  breakers: BreakerInfo[];
   root: CNode;
-  /** 接地側の縦線のネット */
+  /** 接地側の線のネット */
   retNet: string;
 }
 
 export interface ThreePhase {
-  source: { device: string; name: string; terms: string[] };
-  breakers: { device: string; name: string }[];
+  source: SourceInfo & { terms: string[] };
+  breakers: BreakerInfo[];
   /** 負荷ごとに、端子がつながる線の番号（terms の何番目か） */
   loads: { device: string; name: string; kind: LoadKind; rails: number[]; terms: string[] }[];
 }
@@ -169,7 +186,7 @@ export function buildCircuit(input: Doc): Circuit {
   const out: Circuit = { sections: [], threePhase: [], leftovers: [], unwired: [], omitted: [], problems: [] };
   const item = (d: Device) => ({ device: back(d.id), name: partName(d), label: d.label });
 
-  // 電源と、その線（縦線・横線）
+  // 電源と、その線
   const sources = doc.devices.filter((d) => simSpec(d).type === 'source');
   const rails = new Set<string>();
   for (const s of sources) for (const t of terminalDefs(s)) rails.add(net(s, t.id));
@@ -283,15 +300,21 @@ export function buildCircuit(input: Doc): Circuit {
     const sim = simSpec(s);
     if (sim.type !== 'source') continue;
     const terms = terminalDefs(s).map((t) => t.id);
-    const sourceName = `${DEVICE_DEFS[s.kind].name}${s.host && s.id !== s.host ? '（施工省略）' : ''}`;
-    const breakers = doc.devices
-      .filter((b) => isBreakerKind(b.kind) && terminalDefs(b).some((t) => terms.some((st) => net(b, t.id) === net(s, st))))
-      .map((b) => ({ device: back(b.id), name: partName(b) }));
+    const omittedSource = !!s.host && s.id !== s.host;
+    const sourceName = `${DEVICE_DEFS[s.kind].name}${omittedSource ? '（施工省略）' : ''}`;
+    // 図の左に書く文字：筆記試験の図と同じく「1φ3W 100/200V」と「電源」
+    const title = [DEVICE_DEFS[s.kind].name.replace(/^電源\s*/, ''), omittedSource ? '電源（施工省略）' : '電源'];
+    const breakers: BreakerInfo[] = [];
+    for (const b of doc.devices) {
+      if (!isBreakerKind(b.kind)) continue;
+      const lines = terms.filter((st) => terminalDefs(b).some((t) => net(b, t.id) === net(s, st)));
+      if (lines.length > 0) breakers.push({ device: back(b.id), name: partName(b), lines });
+    }
 
     if (s.kind === 'source3p') {
       // 三相：負荷の端子が R・S・T のどれにつながるか
       const railNets = terms.map((t) => net(s, t));
-      const tp: ThreePhase = { source: { device: back(s.id), name: sourceName, terms }, breakers, loads: [] };
+      const tp: ThreePhase = { source: { device: back(s.id), name: sourceName, title, lines: terms, terms }, breakers, loads: [] };
       for (const m of motors) {
         const mterms = terminalDefs(m).map((t) => t.id);
         const idx = mterms.map((t) => railNets.indexOf(net(m, t)));
@@ -309,26 +332,28 @@ export function buildCircuit(input: Doc): Circuit {
       continue;
     }
 
-    // 単相：接地側（電位 0）を右、もう一方を左。200V は L1 を左、L2 を右。
-    // 単相 3 線は L1–N、L2–N、L1–L2 の順に分けて、何かつながった組だけ描く（どれにもなければ L1–N だけ）
+    // 単相：接地側（電位 0）が ret、もう一方が hot。200V は L1 が hot、L2 が ret。
+    // 単相 3 線は L1–N、L2–N、L1–L2 の順に分けて、何かつながった組だけ入れる（どれにもなければ L1–N だけ）
     if (s.kind === 'source1p3w') {
-      const pairs: [string, string, string][] = [
-        ['L1', 'N', '100V'],
-        ['L2', 'N', '100V'],
-        ['L1', 'L2', '200V'],
+      const info: SourceInfo = { device: back(s.id), name: sourceName, title, lines: ['L1', 'N', 'L2'] };
+      const pairs: [string, string][] = [
+        ['L1', 'N'],
+        ['L2', 'N'],
+        ['L1', 'L2'],
       ];
-      const made = pairs.map(([hot, ret, volt]) => singlePhase(s, hot, ret, `${sourceName}（${hot}–${ret} ${volt}）`, breakers));
+      const made = pairs.map(([hot, ret]) => singlePhase(s, hot, ret, info, breakers));
       const shown = made.filter((sec) => sec.root.branches.length + sec.root.loads.length > 0);
       out.sections.push(...(shown.length > 0 ? shown : [made[0]]));
       continue;
     }
     const ret = terms.find((t) => sim.potentials[t] === 0) ?? terms[terms.length - 1];
     const hot = terms.find((t) => t !== ret) ?? terms[0];
-    out.sections.push(singlePhase(s, hot, ret, sourceName, breakers));
+    out.sections.push(singlePhase(s, hot, ret, { device: back(s.id), name: sourceName, title, lines: [hot, ret] }, breakers));
   }
 
-  /** 単相の 1 組（hot を左の縦線、ret を右の縦線）。スイッチをたどって木にし、負荷を置く。置いた負荷とスイッチは使用済みにする */
-  function singlePhase(s: Device, hot: string, ret: string, sourceName: string, breakers: Section['breakers']): Section {
+  /** 単相の 1 組（hot から ret へ）。スイッチをたどって木にし、負荷を置く。置いた負荷とスイッチは使用済みにする */
+  function singlePhase(s: Device, hot: string, ret: string, info: SourceInfo, breakers: BreakerInfo[]): Section {
+    const sourceName = info.name;
     const hotNet = net(s, hot);
     const retNet = net(s, ret);
     if (hotNet === retNet) out.problems.push(`${sourceName}の ${hot} と ${ret} が、電線で直接つながっています（短絡）。`);
@@ -377,7 +402,7 @@ export function buildCircuit(input: Doc): Circuit {
         queue.push(child);
       }
     }
-    // 負荷：右の縦線（接地側）へつながるもの、スイッチと並列のもの
+    // 負荷：接地側の線へつながるもの、スイッチと並列のもの
     for (const e of loads) {
       if (placedLoads.has(e)) continue;
       let placed = false;
@@ -401,7 +426,7 @@ export function buildCircuit(input: Doc): Circuit {
       if (placed) placedLoads.add(e);
     }
     sortNode(root);
-    return { source: { device: back(s.id), name: sourceName, hot, ret }, breakers, root, retNet };
+    return { source: { ...info, hot, ret }, breakers, root, retNet };
   }
 
   // 入れられなかった器具（器具ごとに 1 回）

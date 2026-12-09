@@ -36,9 +36,9 @@ const DEVICE_PRESETS: Partial<Record<DeviceKind, Partial<Device>>> = {
 
 /** 端子台で代用する器具（R8 上期 No.3・4・5・8・13 の図 2）。縦に並べて置くと 1 つの端子台になる */
 const SUBSTITUTE_PRESETS: { name: string; device: DeviceKind; preset: Partial<Device> }[] = [
-  { name: '配線用遮断器 B 100V', device: 'breaker', preset: { substitute: true, poles: '2P1E' } },
-  { name: '漏電遮断器 BE 3φ200V', device: 'elcb', preset: { substitute: true, poles: '3P3E' } },
-  { name: '漏電遮断器 BE 200V', device: 'elcb', preset: { substitute: true, poles: '2P2E' } },
+  { name: '配線用遮断器 B 1φ2W 100V', device: 'breaker', preset: { substitute: true, poles: '2P1E' } },
+  { name: '漏電遮断器 BE 3φ3W 200V', device: 'elcb', preset: { substitute: true, poles: '3P3E' } },
+  { name: '漏電遮断器 BE 1φ2W 200V', device: 'elcb', preset: { substitute: true, poles: '2P2E' } },
   { name: '接地端子 ET', device: 'ground', preset: { substitute: true } },
   { name: 'タイムスイッチ TS', device: 'timeSwitch', preset: { substitute: true } },
   { name: '自動点滅器 A', device: 'autoBlink', preset: { substitute: true } },

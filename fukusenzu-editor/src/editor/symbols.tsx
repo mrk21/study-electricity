@@ -5,17 +5,21 @@ import type { ReactNode } from 'react';
 import type { Device, Rotation, WireColor } from '../model/types.ts';
 import { METER_SYSTEMS, breakerPoles, deviceSize, is250V, lightFixture, outletNote, terminalDefs } from '../model/devices.ts';
 import { isSubstitute, substituteTerminals, substituteTitle } from '../model/substitute.ts';
+import { textWidth } from '../model/circuitLayout.ts';
 
 const STROKE = '#222';
 const FONT = "'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif";
 
 /** 回転しても文字が立ったままになるテキスト */
-function T(props: { x: number; y: number; rot: Rotation; size?: number; anchor?: 'start' | 'middle' | 'end'; weight?: number; children: ReactNode; fill?: string }) {
-  const { x, y, rot, size = 11, anchor = 'middle', weight = 400, fill = STROKE } = props;
+/** fit：この幅に縮めて収める（長い文字のときだけ渡す） */
+function T(props: { x: number; y: number; rot: Rotation; size?: number; anchor?: 'start' | 'middle' | 'end'; weight?: number; children: ReactNode; fill?: string; fit?: number }) {
+  const { x, y, rot, size = 11, anchor = 'middle', weight = 400, fill = STROKE, fit } = props;
   return (
     <text
       x={x}
       y={y}
+      textLength={fit}
+      lengthAdjust={fit ? 'spacingAndGlyphs' : undefined}
       fontSize={size}
       fontFamily={FONT}
       fontWeight={weight}
@@ -53,6 +57,10 @@ function substituteBody(device: Device): ReactNode {
   const upright = !side || h >= 40;
   const label = upright && rot ? `translate(-12 0) rotate(${-rot})` : 'translate(-12 0)';
   const inner = substituteInner(device, terms, w / 2 - 24);
+  // 題名（「BE 1φ3W 100/200V」など）が区画の左の幅に入らないときは縮める。立てて 90° 回したときは、区画の高さが幅になる
+  const title = substituteTitle(device);
+  const room = (side && upright ? h : w - 24) - 6;
+  const fit = textWidth(title, 8) > room ? room : undefined;
   return (
     <>
       <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#fafafa" stroke={STROKE} strokeWidth={1.4} />
@@ -74,8 +82,8 @@ function substituteBody(device: Device): ReactNode {
         </>
       ) : (
         <g transform={label}>
-          <T x={0} y={one ? -3 : -4} rot={0} size={8} weight={700}>
-            {substituteTitle(device)}
+          <T x={0} y={one ? -3 : -4} rot={0} size={8} weight={700} fit={fit}>
+            {title}
           </T>
           <T x={0} y={one ? 6 : 7} rot={0} size={one ? 5 : 6} fill="#666">
             端子台で代用
@@ -240,7 +248,7 @@ function bodyFor(device: Device): ReactNode {
     case 'source3p':
     case 'source1p3w': {
       // 単相 3 線は「1φ3W」と「100/200V」の 2 行に分ける（1 行だと枠からはみ出す）
-      const volts = { source100: ['1φ2W 100V'], source200: ['200V'], source3p: ['3φ3W 200V'], source1p3w: ['1φ3W', '100/200V'] }[device.kind];
+      const volts = { source100: ['1φ2W 100V'], source200: ['1φ2W 200V'], source3p: ['3φ3W 200V'], source1p3w: ['1φ3W', '100/200V'] }[device.kind];
       const top = volts.length > 1 ? -14 : -8;
       return (
         <>

@@ -33,7 +33,7 @@ function show(n: CNode, ind = ''): string[] {
 test('サンプル（No.1）：L から片切スイッチ、ランプ、N の順に並ぶ。記号はいろは順', () => {
   const c = buildCircuit(sampleNo1());
   assert.equal(c.sections.length, 1);
-  assert.deepEqual(c.sections[0].source, { device: 'src', name: '電源 1φ2W 100V', hot: 'L', ret: 'N' });
+  assert.deepEqual(c.sections[0].source, { device: 'src', name: '電源 1φ2W 100V', title: ['1φ2W 100V', '電源'], lines: ['L', 'N'], hot: 'L', ret: 'N' });
   assert.deepEqual(show(c.sections[0].root), [
     '[位置表示灯内蔵 イ] // 位置表示灯（イ）',
     '  (引掛シーリング イ)',
@@ -188,7 +188,7 @@ test('200V：L1 を左、L2 を右。三相：R・S・T に電動機をつなぐ
   assert.deepEqual(c.threePhase[0].loads.map((l) => [l.name, l.rails]), [['電動機', [0, 1, 2]]]);
 });
 
-test('端子台で代用した遮断器：施工省略の電源と遮断器を上の横線に描く', () => {
+test('端子台で代用した遮断器：施工省略の電源と、電源のすぐ右の遮断器', () => {
   const c = buildCircuit(
     make(
       [
@@ -202,8 +202,9 @@ test('端子台で代用した遮断器：施工省略の電源と遮断器を�
     ),
   );
   assert.equal(c.sections[0].source.name, '電源 1φ2W 100V（施工省略）');
+  assert.deepEqual(c.sections[0].source.title, ['1φ2W 100V', '電源（施工省略）']);
   assert.equal(c.sections[0].source.device, 'b');
-  assert.deepEqual(c.sections[0].breakers, [{ device: 'b', name: 'B' }]);
+  assert.deepEqual(c.sections[0].breakers, [{ device: 'b', name: 'B', lines: ['N', 'L'] }]);
   assert.deepEqual(show(c.sections[0].root), ['(コンセント)']);
 });
 
@@ -240,7 +241,7 @@ test('照明器具の種類：名前は種類の名前、換気扇は電動機�
   assert.ok(lay.prims.some((p) => p.p === 'sym' && p.kind === 'motor' && p.device === 'f'));
 });
 
-test('単相 3 線：L1–N と L2–N の 100V、L1–L2 の 200V に分けて描く。何もない組は描かない', () => {
+test('単相 3 線：L1–N と L2–N の 100V、L1–L2 の 200V の組に分ける。何もない組は入れない', () => {
   const c = buildCircuit(
     make(
       [
@@ -259,10 +260,10 @@ test('単相 3 線：L1–N と L2–N の 100V、L1–L2 の 200V に分けて�
     ),
   );
   assert.deepEqual(
-    c.sections.map((x) => [x.source.name, x.source.hot, x.source.ret]),
+    c.sections.map((x) => [x.source.name, x.source.lines, x.source.hot, x.source.ret]),
     [
-      ['電源 1φ3W 100/200V（L1–N 100V）', 'L1', 'N'],
-      ['電源 1φ3W 100/200V（L1–L2 200V）', 'L1', 'L2'],
+      ['電源 1φ3W 100/200V', ['L1', 'N', 'L2'], 'L1', 'N'],
+      ['電源 1φ3W 100/200V', ['L1', 'N', 'L2'], 'L1', 'L2'],
     ],
   );
   assert.deepEqual(show(c.sections[0].root), ['[片切 イ]', '  (ランプレセプタクル イ)']);
@@ -356,4 +357,94 @@ test('置き場所：線は縦か横だけで、数がおかしくない', () =>
     }
     assert.ok(lay.width > 0 && lay.height > 0);
   }
+});
+
+/** 電源の端子（○）の y を上から */
+const terminalsOf = (lay: ReturnType<typeof layoutCircuit>) => lay.prims.flatMap((p) => (p.p === 'sym' && p.kind === 'terminal' ? [p] : []));
+const textAt = (lay: ReturnType<typeof layoutCircuit>, text: string) => lay.prims.find((p) => p.p === 'text' && p.text === text) as { x: number; y: number } | undefined;
+const symOfDevice = (lay: ReturnType<typeof layoutCircuit>, device: string) => lay.prims.find((p) => p.p === 'sym' && p.device === device) as { x: number; y: number } | undefined;
+
+test('回路図の形：電源は左の端子で「1φ2W 100V」「電源」と書き、L を上、N を下の横線にする。スイッチと負荷は縦に並ぶ', () => {
+  const lay = layoutCircuit(buildCircuit(sampleNo1()));
+  const ts = terminalsOf(lay);
+  assert.equal(ts.length, 2);
+  assert.equal(ts[0].x, ts[1].x);
+  assert.ok(ts[0].y < ts[1].y);
+  const title = textAt(lay, '1φ2W 100V')!;
+  assert.ok(title && textAt(lay, '電源') && title.x < ts[0].x);
+  // N（下の線）には接地の記号
+  const g = lay.prims.find((p) => p.p === 'sym' && p.kind === 'ground') as { y: number };
+  assert.ok(g && Math.abs(g.y - ts[1].y) < 5);
+  // スイッチ（上）とランプ（下）は同じ列で、2 本の線の間
+  const c = buildCircuit(sampleNo1());
+  const sw = c.sections[0].root.branches[0];
+  const lamp = sw.child.loads[0];
+  const s = symOfDevice(lay, sw.via.t === 'contact' ? sw.via.device : '')!;
+  const l = symOfDevice(lay, lamp.device)!;
+  assert.equal(s.x, l.x);
+  assert.ok(ts[0].y < s.y && s.y < l.y && l.y < ts[1].y);
+});
+
+test('回路図の形：単相 3 線は L1・N・L2 の 3 本の線の 1 つの図。L2–N は L2 から上へ、200V は N の線の右の先で L1 から L2 へ', () => {
+  const doc = make(
+    [
+      ['src', 'source1p3w'],
+      ['a', 'receptacle', { label: 'イ' }],
+      ['b', 'receptacle', { label: 'ロ' }],
+      ['o', 'outlet', { rating: '20A250V', earth: 'E' }],
+    ],
+    [
+      ['src.L1', 'a.L'],
+      ['a.W', 'src.N'],
+      ['src.L2', 'b.L'],
+      ['b.W', 'src.N'],
+      ['src.L1', 'o.X'],
+      ['src.L2', 'o.Y'],
+    ],
+  );
+  const c = buildCircuit(doc);
+  assert.equal(c.sections.length, 3);
+  const lay = layoutCircuit(c);
+  const ts = terminalsOf(lay);
+  assert.deepEqual(
+    ts.map((t) => t.x),
+    [ts[0].x, ts[0].x, ts[0].x],
+  );
+  const [y1, yN, y2] = ts.map((t) => t.y);
+  assert.ok(y1 < yN && yN < y2);
+  assert.ok(textAt(lay, '1φ3W 100/200V'));
+  const a = symOfDevice(lay, 'a')!;
+  const b = symOfDevice(lay, 'b')!;
+  const o = symOfDevice(lay, 'o')!;
+  assert.ok(y1 < a.y && a.y < yN, 'L1–N の負荷は L1 と N の間');
+  assert.ok(yN < b.y && b.y < y2, 'L2–N の負荷は N と L2 の間');
+  assert.ok(a.x < b.x && b.x < o.x, '200V の負荷はいちばん右');
+  // N の線は 200V の列より手前で終わる（交わらない）
+  const nEnd = Math.max(...lay.prims.flatMap((p) => (p.p === 'line' && !p.dash && p.y1 === yN && p.y2 === yN ? [p.x1, p.x2] : [])));
+  assert.ok(nEnd < o.x);
+  // 200V の負荷の列は L1 から L2 まで
+  const col = lay.prims.filter((p) => p.p === 'line' && p.x1 === o.x && p.x2 === o.x) as { y1: number; y2: number }[];
+  assert.equal(Math.min(...col.flatMap((l) => [l.y1, l.y2])), y1);
+  assert.equal(Math.max(...col.flatMap((l) => [l.y1, l.y2])), y2);
+});
+
+test('回路図の形：三相は R・S・T の 3 本の端子と線、「3φ3W 200V」「電源」', () => {
+  const lay = layoutCircuit(
+    buildCircuit(
+      make(
+        [
+          ['s3', 'source3p'],
+          ['m', 'motor'],
+        ],
+        [
+          ['s3.R', 'm.U'],
+          ['s3.S', 'm.V'],
+          ['s3.T', 'm.W'],
+        ],
+      ),
+    ),
+  );
+  assert.equal(terminalsOf(lay).length, 3);
+  assert.ok(textAt(lay, '3φ3W 200V') && textAt(lay, 'R') && textAt(lay, 'T'));
+  assert.ok(lay.prims.some((p) => p.p === 'sym' && p.kind === 'motor'));
 });
