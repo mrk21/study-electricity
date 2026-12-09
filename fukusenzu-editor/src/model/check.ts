@@ -9,6 +9,7 @@ import { COLOR_NAMES, epKey, isJointEp } from './types.ts';
 import type { SimSpec, SwitchState } from './devices.ts';
 import { DEVICE_DEFS, hasTerminal, shortName, simSpec, terminalDefs, throughPairs } from './devices.ts';
 import { expandSubstitutes } from './substitute.ts';
+import { terminalBlockName, terminalBlocks } from './terminalBlock.ts';
 import { describeSizes, recommendSleeve } from './sleeve.ts';
 import { expectedMethod, METHOD_NAME, ruleText, touchesSource } from './joinRule.ts';
 
@@ -120,17 +121,19 @@ export function placeOf(doc: Doc, ep: Endpoint): string {
   // 代用の端子台から展開した器具は、元の端子台の場所
   if (d?.host) d = doc.devices.find((x) => x.id === d?.host) ?? d;
   if (!d) return `?${ep.device}`;
-  return d.group ? `g:${d.group}` : d.id;
+  return normalizePlace(doc, d.id);
 }
 
+/** 器具の id を場所の名前にする：スイッチボックスの器具は "g:名前"、区画を並べた端子台の器具は "tb:…"（terminalBlock.ts） */
 export function normalizePlace(doc: Doc, place: string): string {
   const d = doc.devices.find((x) => x.id === place);
   if (d?.group) return `g:${d.group}`;
-  return place;
+  return terminalBlocks(doc.devices).get(place) ?? place;
 }
 
 export function placeName(doc: Doc, place: string): string {
   if (place.startsWith('g:')) return `スイッチボックス「${place.slice(2)}」`;
+  if (place.startsWith('tb:')) return terminalBlockName(doc, place);
   const box = doc.boxes.find((b) => b.id === place);
   if (box) return `ボックス ${box.label || box.id}`;
   const d = doc.devices.find((x) => x.id === place);

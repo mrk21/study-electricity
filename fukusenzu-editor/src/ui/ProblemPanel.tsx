@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Cable, Doc } from '../model/types.ts';
 import { newId } from '../model/types.ts';
-import { placeName } from '../model/check.ts';
+import { normalizePlace, placeName } from '../model/check.ts';
+import { terminalBlocks } from '../model/terminalBlock.ts';
 import { COMMON_CABLE_SPECS, autoBundle, bundleInfos, bundleSummary, clearBundles } from '../model/bundle.ts';
 import { conduitInfos, conduitSummary } from '../model/conduit.ts';
 import { wireShape } from '../editor/wireGeom.ts';
@@ -26,13 +27,17 @@ export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
     const list: string[] = [];
     for (const b of doc.boxes) list.push(b.id);
     const groups = new Set<string>();
+    // 区画を並べた端子台は 1 か所なので、一番上の区画の器具だけを出す（名前は「端子台（B・BE）」）
+    const blocks = terminalBlocks(doc.devices);
     for (const d of doc.devices) {
       if (d.group) groups.add(d.group);
-      else list.push(d.id);
+      else if (!blocks.has(d.id) || blocks.get(d.id) === `tb:${d.id}`) list.push(d.id);
     }
     for (const g of groups) list.push(`g:${g}`);
     return list;
   }, [doc.boxes, doc.devices]);
+  /** 端子台の区画の器具は、選択肢に出している一番上の区画の器具にする */
+  const blockTop = (p: string) => terminalBlocks(doc.devices).get(p)?.slice(3) ?? p;
 
   const addFiles = async (files: FileList | null) => {
     if (!files) return;
@@ -90,11 +95,11 @@ export function ProblemPanel({ doc, onCommit, onReplace, onFocus }: Props) {
             <tr key={c.id}>
               {(['a', 'b'] as const).map((k) => (
                 <td key={k}>
-                  <select value={c[k]} onChange={(e) => setCable(c.id, { [k]: e.target.value })}>
-                    {!places.includes(c[k]) && <option value={c[k]}>{placeName(doc, c[k])}</option>}
+                  <select value={blockTop(c[k])} onChange={(e) => setCable(c.id, { [k]: e.target.value })}>
+                    {!places.includes(blockTop(c[k])) && <option value={c[k]}>{placeName(doc, normalizePlace(doc, c[k]))}</option>}
                     {places.map((p) => (
                       <option key={p} value={p}>
-                        {placeName(doc, p)}
+                        {placeName(doc, normalizePlace(doc, p))}
                       </option>
                     ))}
                   </select>

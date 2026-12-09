@@ -9,15 +9,16 @@
 
 import type { Box, Device, Doc, Wire, WireSize } from './types.ts';
 import type { SectionCable } from './check.ts';
-import { bundlesOf, conduitsOf, hasPipe, isInsulatedSpec, normSpec, pipePart, sectionCables, sectionName, sectionOf } from './check.ts';
+import { bundlesOf, conduitsOf, hasPipe, isInsulatedSpec, normalizePlace, normSpec, pipePart, sectionCables, sectionName, sectionOf } from './check.ts';
 import { contentsPart, insulatedLabel } from './conduit.ts';
+import { terminalBlocks } from './terminalBlock.ts';
 
 export interface SLPlace {
-  /** check.ts の placeOf と同じ名前（ボックスの id、器具の id、"g:スイッチボックス名"、"j:接続点の id"） */
+  /** check.ts の placeOf と同じ名前（ボックスの id、器具の id、"g:スイッチボックス名"、"tb:区画を並べた端子台"、"j:接続点の id"） */
   key: string;
   x: number;
   y: number;
-  /** この場所の器具（スイッチボックスなら上から順） */
+  /** この場所の器具（スイッチボックスと端子台なら上から順） */
   devices: Device[];
   box?: Box;
 }
@@ -68,16 +69,19 @@ export function guessSpec(wires: Wire[]): string {
 function places(doc: Doc): Map<string, SLPlace> {
   const out = new Map<string, SLPlace>();
   for (const b of doc.boxes) out.set(b.id, { key: b.id, x: b.x, y: b.y, devices: [], box: b });
+  // スイッチボックスの器具（"g:名前"）と、区画を並べた端子台の器具（"tb:…"）は 1 か所にまとめる
+  const blocks = terminalBlocks(doc.devices);
   const groups = new Map<string, Device[]>();
   for (const d of doc.devices) {
-    if (d.group) groups.set(d.group, [...(groups.get(d.group) ?? []), d]);
+    const key = d.group ? `g:${d.group}` : blocks.get(d.id);
+    if (key) groups.set(key, [...(groups.get(key) ?? []), d]);
     else out.set(d.id, { key: d.id, x: d.x, y: d.y, devices: [d] });
   }
-  for (const [name, ds] of groups) {
+  for (const [key, ds] of groups) {
     const sorted = [...ds].sort((a, b) => a.y - b.y || a.x - b.x);
     const x = ds.reduce((s, d) => s + d.x, 0) / ds.length;
     const y = ds.reduce((s, d) => s + d.y, 0) / ds.length;
-    out.set(`g:${name}`, { key: `g:${name}`, x, y, devices: sorted });
+    out.set(key, { key, x, y, devices: sorted });
   }
   // ボックスの外の接続点（ふつうはない）
   for (const j of doc.joints) if (!j.box) out.set(`j:${j.id}`, { key: `j:${j.id}`, x: j.x, y: j.y, devices: [] });
@@ -217,13 +221,7 @@ export function buildSingleLine(doc: Doc): SingleLine {
   // 単線図の表にあるのに、複線図に電線がない区間
   const done = new Set(runs.map((r) => r.key));
   for (const c of doc.cables) {
-    const key = [c.a, c.b]
-      .map((p) => {
-        const d = doc.devices.find((x) => x.id === p);
-        return d?.group ? `g:${d.group}` : p;
-      })
-      .sort()
-      .join('|');
+    const key = [normalizePlace(doc, c.a), normalizePlace(doc, c.b)].sort().join('|');
     if (done.has(key)) continue;
     const [a, b] = key.split('|');
     if (!placeMap.has(a) || !placeMap.has(b)) continue;
