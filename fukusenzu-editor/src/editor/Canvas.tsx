@@ -120,6 +120,9 @@ const PIPE_TEXT = '#155e75';
 /** 道筋（角の並び）を線分の並びにする */
 const segmentsOf = (route: Point[]) => route.slice(0, -1).map((q, k) => [q, route[k + 1]]);
 
+/** 文字のまわりの細い白い縁取り（電線と重なっても読めるように） */
+const HALO = { stroke: '#fff', strokeWidth: 2, strokeLinejoin: 'round', paintOrder: 'stroke' } as const;
+
 export function Canvas(props: Props) {
   const { doc, selection, tool, highlights, svgRef } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -959,12 +962,6 @@ export function Canvas(props: Props) {
                   pointerEvents="none"
                 />
               )}
-              <text x={b.x + b.size * 0.75} y={b.y + b.size + 4} fontSize={13} fontFamily={FONT} fontWeight={700} fill="#222">
-                {b.label}
-              </text>
-              <text className="ui" x={b.x - b.size * 0.75} y={b.y + b.size + 4} fontSize={9} fontFamily={FONT} fill="#64748b" textAnchor="end">
-                {ruleShort(b)}
-              </text>
             </g>
           );
         })}
@@ -1271,6 +1268,22 @@ export function Canvas(props: Props) {
           );
         })}
 
+        {/* ボックスの名前（右下）と接続材（左下）。電線より手前に、白い縁取りを付けて書き、電線と重なっても読めるようにする。
+            丸は弧の外になる高さ、四角は下の辺の下に書く */}
+        {doc.boxes.map((b) => {
+          const y = b.y + b.size + (b.kind === 'joint' ? 4 : 14);
+          return (
+            <g key={b.id} pointerEvents="none">
+              <text x={b.x + b.size * 0.75} y={y} fontSize={13} fontFamily={FONT} fontWeight={700} fill="#222" {...HALO} strokeWidth={2.5}>
+                {b.label}
+              </text>
+              <text className="ui" x={b.x - b.size * 0.75} y={y} fontSize={9} fontFamily={FONT} fill="#64748b" textAnchor="end" {...HALO}>
+                {ruleShort(b)}
+              </text>
+            </g>
+          );
+        })}
+
         {/* 接続点 */}
         {doc.joints.map((j) => {
           const sel = isSel('joint', j.id);
@@ -1292,7 +1305,7 @@ export function Canvas(props: Props) {
                 return (
                   n && (
                     // 白い縁取りで、電線と重なっても読めるようにする
-                    <text x={n.x} y={n.y} fontSize={NOTE_SIZE} fontFamily={FONT} fill="#1d4ed8" textAnchor={n.anchor} stroke="#fff" strokeWidth={2} strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">
+                    <text x={n.x} y={n.y} fontSize={NOTE_SIZE} fontFamily={FONT} fill="#1d4ed8" textAnchor={n.anchor} {...HALO} pointerEvents="none">
                       {n.text}
                     </text>
                   )
