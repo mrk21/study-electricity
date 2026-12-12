@@ -679,6 +679,13 @@ export function Canvas(props: Props) {
     return [...map.entries()];
   }, [doc.devices]);
 
+  // 接続点ごとの電線の本数（差込形コネクタの下に書く）
+  const jointWires = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of doc.wires) for (const e of [w.a, w.b]) if ('joint' in e) map.set(e.joint, (map.get(e.joint) ?? 0) + 1);
+    return map;
+  }, [doc.wires]);
+
   // ケーブルの楕円と管の円柱。動かしたものはその所に置き、ほかは自動で置く（動かしたものを先に置き、自動のものはそれと重ならないようにする）。
   // 管は楕円のあとに、楕円と重ならないように置く
   const { ovals, pipes } = useMemo(() => {
@@ -1266,6 +1273,12 @@ export function Canvas(props: Props) {
                 </>
               ) : (
                 <circle cx={j.x} cy={j.y} r={4.2} fill="#222" />
+              )}
+              {/* 差込形コネクタは、何本用か（つながっている電線の本数）を、リングスリーブの刻印と同じ所（右上）に書く */}
+              {j.method === 'connector' && (jointWires.get(j.id) ?? 0) > 0 && (
+                <text x={j.x + 6} y={j.y - 7} fontSize={9} fontFamily={FONT} fill="#1d4ed8" pointerEvents="none">
+                  {jointWires.get(j.id)}
+                </text>
               )}
               {j.method === 'sleeve' && j.mark && (
                 <text x={j.x + 6} y={j.y - 7} fontSize={9} fontFamily={FONT} fill="#1d4ed8">
