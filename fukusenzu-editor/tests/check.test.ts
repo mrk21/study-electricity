@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDoc, parseCableSpec } from '../src/model/check.ts';
 import { sampleNo1 } from '../src/model/sample.ts';
-import { recommendSleeve } from '../src/model/sleeve.ts';
+import { count16, recommendSleeve, sleeveNote } from '../src/model/sleeve.ts';
 import type { Doc, Wire } from '../src/model/types.ts';
 import { emptyDoc } from '../src/model/types.ts';
 
@@ -461,4 +461,17 @@ test('単相 3 線：N は接地側、L1–L2 の 200V コンセントは L1 と
   assert.deepEqual(errors(doc), []);
   const row = checkDoc(doc).rows[0];
   assert.deepEqual([row.values.o, row.values.k], [true, true]);
+});
+
+test('1.6 mm 換算：2.0 mm を 2 本分と数える。図には「本数(1.6 mm 換算): 刻印」と書く', () => {
+  assert.equal(count16(['1.6', '1.6', '1.6']), 3);
+  assert.equal(count16(['2.0', '1.6', '1.6']), 4);
+  assert.equal(count16(['2.0', '2.0']), 4);
+  assert.equal(count16(['2.6', '1.6']), undefined);
+  assert.equal(sleeveNote(['1.6', '1.6'], '○'), '2(2): ○');
+  assert.equal(sleeveNote(['2.0', '1.6', '1.6'], '小'), '3(4): 小');
+  assert.equal(sleeveNote(['2.0', '1.6', '1.6']), '3(4)');
+  assert.equal(sleeveNote(['2.6', '1.6'], '小'), '2: 小');
+  assert.equal(sleeveNote([], '小'), '小');
+  assert.equal(sleeveNote([]), '');
 });

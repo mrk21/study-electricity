@@ -12,6 +12,9 @@ import type { Selection, Tool } from './editorTypes.ts';
 import { DeviceBody, FONT, WIRE_STYLE, deviceBounds } from './symbols.tsx';
 import { MEMO_EMPTY, MEMO_LINE, addJoint, addWire, boxAt, contentBounds, epPos, insideBox, memoBaseline, memoBounds, memoSize, snap, snapP, stackSnap, textWidth, updateItem } from './docOps.ts';
 import { ruleShort } from '../model/joinRule.ts';
+import { sleeveNote } from '../model/sleeve.ts';
+import type { PlacedNote } from './jointNotes.ts';
+import { NOTE_SIZE, placeJointNotes } from './jointNotes.ts';
 import { alongMid, isHorizontal, moveSegment, nearestLeg, nearestOn, outDir, polyLength, routeOf, shapeOf, wireShape } from './wireGeom.ts';
 import type { Hit } from './pick.ts';
 import type { Oval, Pipe } from './bundleGeom.ts';
@@ -679,12 +682,22 @@ export function Canvas(props: Props) {
     return [...map.entries()];
   }, [doc.devices]);
 
-  // 接続点ごとの電線の本数（差込形コネクタの下に書く）
-  const jointWires = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const w of doc.wires) for (const e of [w.a, w.b]) if ('joint' in e) map.set(e.joint, (map.get(e.joint) ?? 0) + 1);
-    return map;
-  }, [doc.wires]);
+  // 接続点の横に書く文字：差込形コネクタは何本用か（つながっている電線の本数）、リングスリーブは刻印・本数・1.6 mm 換算
+  // （sleeve.ts の sleeveNote）。ふつうは刻印と同じ右上で、重なるときは置き場所を変える（jointNotes.ts）
+  const jointNotes = useMemo(() => {
+    const sizes = new Map<string, WireSize[]>();
+    for (const w of doc.wires) for (const e of [w.a, w.b]) if ('joint' in e) sizes.set(e.joint, [...(sizes.get(e.joint) ?? []), w.size]);
+    const notes = doc.joints
+      .map((j) => {
+        const ss = sizes.get(j.id) ?? [];
+        const text = j.method === 'connector' ? (ss.length > 0 ? String(ss.length) : '') : sleeveNote(ss, j.mark);
+        return { id: j.id, x: j.x, y: j.y, text };
+      })
+      .filter((n) => n.text);
+    const lines = doc.wires.map((w) => wireShape(doc, w)?.line).filter((l): l is Point[] => !!l);
+    const at = placeJointNotes(notes, lines, doc.joints);
+    return new Map(notes.map((n) => [n.id, { ...(at.get(n.id) as PlacedNote), text: n.text }]));
+  }, [doc]);
 
   // ケーブルの楕円と管の円柱。動かしたものはその所に置き、ほかは自動で置く（動かしたものを先に置き、自動のものはそれと重ならないようにする）。
   // 管は楕円のあとに、楕円と重ならないように置く
@@ -1274,17 +1287,17 @@ export function Canvas(props: Props) {
               ) : (
                 <circle cx={j.x} cy={j.y} r={4.2} fill="#222" />
               )}
-              {/* 差込形コネクタは、何本用か（つながっている電線の本数）を、リングスリーブの刻印と同じ所（右上）に書く */}
-              {j.method === 'connector' && (jointWires.get(j.id) ?? 0) > 0 && (
-                <text x={j.x + 6} y={j.y - 7} fontSize={9} fontFamily={FONT} fill="#1d4ed8" pointerEvents="none">
-                  {jointWires.get(j.id)}
-                </text>
-              )}
-              {j.method === 'sleeve' && j.mark && (
-                <text x={j.x + 6} y={j.y - 7} fontSize={9} fontFamily={FONT} fill="#1d4ed8">
-                  {j.mark}
-                </text>
-              )}
+              {(() => {
+                const n = jointNotes.get(j.id);
+                return (
+                  n && (
+                    // 白い縁取りで、電線と重なっても読めるようにする
+                    <text x={n.x} y={n.y} fontSize={NOTE_SIZE} fontFamily={FONT} fill="#1d4ed8" textAnchor={n.anchor} stroke="#fff" strokeWidth={2} strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">
+                      {n.text}
+                    </text>
+                  )
+                );
+              })()}
               <circle
                 className="ui term-hit"
                 data-hit={hitAttr({ type: 'joint', id: j.id })}
